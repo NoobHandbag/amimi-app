@@ -102,7 +102,8 @@ const oauth = ['pages/Assistenza.tsx', 'pages/Materiali.tsx', 'pages/Negozi.tsx'
 t('21 login Google senza hd (con hd=amimi.it Google nasconde gli account Telaio)', oauth.every((f) => /queryParams: \{ prompt: 'select_account' \}/.test(W[f])) && !Object.values(W).some((s) => /\bhd:/.test(s)));
 t('22 nessuna etichetta o avviso del login dice ancora solo @amimi.it', !Object.values(W).some((s) => /Email \(@amimi\.it\)|qualsiasi casella @amimi\.it|login @amimi\.it|account @amimi\.it|Email @amimi\.it/.test(s)));
 t('23 le etichette usano EMAIL_TEAM_TESTO', oauth.every((f) => W[f].includes('<label>Email ({EMAIL_TEAM_TESTO})</label>')) && (W['lib/premiaApi.ts'].match(/Sezione riservata agli account \$\{EMAIL_TEAM_TESTO\}\./g) ?? []).length === 2
-  && (W['lib/behApi.ts'].match(/Sezione riservata agli account \$\{EMAIL_TEAM_TESTO\}\./g) ?? []).length === 1);
+  // 2 dal 01-12 (migr 0217): beh_dashboard e beh_canali, tutte e due col cancello del team
+  && (W['lib/behApi.ts'].match(/Sezione riservata agli account \$\{EMAIL_TEAM_TESTO\}\./g) ?? []).length === 2);
 
 console.log('\n== Un indirizzo del team non riceve mai un invio vero (Gate 2 del 16-10) ==');
 const CSSEND = read('supabase/functions/cs-send/index.ts'), LEAD = read('supabase/functions/lead-outreach/index.ts');
