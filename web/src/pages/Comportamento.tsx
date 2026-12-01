@@ -1,14 +1,14 @@
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { csClient, EMAIL_TEAM_TESTO } from '../lib/csClient';
-import { fetchBehDashboard } from '../lib/behApi';
-import type { BehDash, BehOn, BehHealth, BehGiro } from '../lib/behApi';
+import { fetchBehDashboard, fetchBehCanali } from '../lib/behApi';
+import type { BehDash, BehOn, BehHealth, BehGiro, BehCanali, BehDettaglioOrdini } from '../lib/behApi';
 import AppBar from '../components/AppBar';
 import '../styles/screens/comportamento.css';
 
-// Pagina "Comportamento" (modulo beh_*, sola lettura, migr 0169-0171): da dove arrivano gli ordini di amimi.it, quanti
-// ne vede il tracciamento, cosa succede dopo un click sulle ads, chi torna a comprare e l'Area Membri. Una sola RPC col
-// login del team, solo aggregati. Le visite contano solo chi accetta i cookie (Fase 1: il 27,6% degli ordini online non
+// Pagina "Comportamento" (modulo beh_*, sola lettura, migr 0169-0171 e 0217): da dove arrivano gli ordini di amimi.it, quanti
+// ne vede il tracciamento, cosa succede dopo un click sulle ads, chi torna a comprare e l'Area Membri. Due RPC col
+// login del team (beh_dashboard, poi beh_canali sullo stesso periodo), solo aggregati. Le visite contano solo chi accetta i cookie (Fase 1: il 27,6% degli ordini online non
 // ha visite registrate), quindi ogni numero sulle visite lo dice. Scheletro di Premia (login, periodo, risposte vecchie).
 
 const num = (n: number) => new Intl.NumberFormat('it-IT').format(n || 0);
@@ -35,24 +35,31 @@ const SORGENTE: [string, string][] = [
 ];
 const CANALE: Record<string, string> = { online_store: 'Sito', bozza: 'Ordini a mano', facebook_instagram: 'Checkout in Instagram e Facebook', shop: 'App Shop', sconosciuto: 'Canale sconosciuto' };
 const canaleNome = (k: string) => CANALE[k] ?? (k.startsWith('app:') ? `Altra app (${k.slice(4)})` : k);
-const PASSO: Record<string, string> = { ordini: 'Ordini (Shopify)', meta: 'Ads Meta (click e pagine caricate)' };
+const PASSO: Record<string, string> = { ordini: 'Ordini (Shopify)', meta: 'Ads Meta (click e pagine caricate)', sessioni: 'Visite del sito (Shopify)' };
 const NOME: Record<string, string> = {
   beh_fresh: 'Giri del modulo', beh_tracciamento_guasto: 'Tracciamento delle visite (48 ore)', beh_quota_tracciata: 'Quota tracciata (28 giorni)',
   beh_copertura: 'Giorni mancanti (35 giorni)',
-  beh_ordini: 'Giro ordini', beh_ordini_backfill: 'Recupero dello storico ordini', beh_meta: 'Giro Meta', beh_meta_backfill: 'Recupero dello storico Meta', beh_sync: 'beh-sync',
+  beh_ordini: 'Giro ordini', beh_ordini_backfill: 'Recupero dello storico ordini', beh_meta: 'Giro Meta', beh_meta_backfill: 'Recupero dello storico Meta',
+  beh_sessioni: 'Giro visite', beh_sessioni_backfill: 'Recupero dello storico visite', beh_sync: 'beh-sync',
 };
 const HINT: Record<string, string> = {
   beh_fresh: 'Un giro del cron non arriva da piu\' della sua soglia, la spesa Meta e\' ferma, oppure una soglia in app_flags e\' scritta male: avvisa Code.',
   beh_tracciamento_guasto: 'Ordini del sito senza nessuna visita registrata: controllare il banner dei cookie e il tracciamento di Shopify.',
   beh_quota_tracciata: 'Meno ordini del solito hanno visite registrate: banner dei cookie o tracciamento da controllare.',
-  beh_copertura: 'Ci sono giorni che nessun giro riuscito ha letto. Ordini e click Meta: il giro rilegge solo gli ultimi 7, quindi serve un recupero di beh-sync. Spesa Meta: nessuna riga in quei giorni e nessun giro Meta che li abbia letti senza click, quindi serve un recupero di ads-sync (da solo legge solo ieri). Avvisa Code coi giorni scritti qui sopra.',
+  beh_copertura: 'Ci sono giorni che nessun giro riuscito ha letto. Ordini e click Meta: il giro rilegge solo gli ultimi 7, quindi serve un recupero di beh-sync. Spesa Meta: nessuna riga in quei giorni e nessun giro Meta che li abbia letti senza click; ads-sync rilegge da solo gli ultimi 7 giorni, per quelli piu\' vecchi serve un suo recupero. Avvisa Code coi giorni scritti qui sopra.',
+  beh_sessioni: 'L\'ultimo giro delle visite non e\' andato: il messaggio dice perche\'. Il giro di domani rilegge gli ultimi 7 giorni; un fermo piu\' lungo lascia giorni senza visite, che la card "Traffico e ordini per canale" elenca.',
   beh_ordini: 'L\'ultimo giro ordini non e\' andato: il messaggio dice perche\'. Il giro di domani rilegge gli ultimi 7 giorni; un fermo piu\' lungo lo segnala "Giorni mancanti".',
   beh_meta: 'L\'ultimo giro Meta non e\' andato: il messaggio dice perche\'. Il giro di domani rilegge gli ultimi 7 giorni; un fermo piu\' lungo lo segnala "Giorni mancanti".',
   backfill: 'Il recupero dello storico non e\' andato e non riparte da solo: va rilanciato a mano (avvisa Code).',
 };
 // chiavi di salute che appartengono a un passo: con quel passo spento non contano (non tengono rosso il pallino)
 const passoDi = (k: string): string | null => (k.startsWith('beh_ordini') || k === 'beh_tracciamento_guasto' || k === 'beh_quota_tracciata' ? 'ordini'
-  : k.startsWith('beh_meta') ? 'meta' : null);
+  : k.startsWith('beh_meta') ? 'meta' : k.startsWith('beh_sessioni') ? 'sessioni' : null);
+// una voce del dettaglio: '' = la visita non porta ne' campagna ne' sorgente UTM ne' sito di provenienza
+const voceNome = (v: string) => (v ? v : 'Senza dettaglio (link diretto, app o segnalibro)');
+const paginaNome = (p: string) => (p === '/' ? 'Home' : p === '/en' ? 'Home in inglese' : p === 'checkout' ? 'Pagina di pagamento' : p);
+// conversione: sotto l'1% e' la norma, quindi due decimali
+const pct2 = (a: number, b: number) => (b ? ((a / b) * 100).toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '%' : 'n.d.');
 const giorni = (n: number, uno: string, tanti: string) => (n === 1 ? `1 ${uno}` : `${num(n)} ${tanti}`);
 const giornoDopo = (d: string) => new Date(Date.parse(d.slice(0, 10) + 'T00:00:00Z') + 86400000).toISOString().slice(0, 10);
 // le fasce le conta il server con le stesse date di beh_copertura: nessuna frase decisa dal solo giorno piu' recente
@@ -101,20 +108,130 @@ function Barre({ rows }: { rows: BehOn['ordini']['giorni'] }) {
   );
 }
 
-// righe a barra orizzontale: un'etichetta, il numero, la quota sul totale
-function Righe({ rows }: { rows: [string, number][] }) {
-  const tot = rows.reduce((s, [, n]) => s + n, 0);
-  const top = Math.max(1, ...rows.map(([, n]) => n));
+// righe a barra orizzontale: un'etichetta, il numero, la quota sul totale. Con `dettaglio` ogni riga e' un bottone che
+// apre sotto di se' il dettaglio di quella classe (una riga aperta alla volta)
+type Riga = { k: string; label: string; n: number };
+function Righe({ rows, dettaglio }: { rows: Riga[]; dettaglio?: (k: string) => ReactNode }) {
+  const [aperta, setAperta] = useState<string | null>(null);
+  const tot = rows.reduce((s, r) => s + r.n, 0);
+  const top = Math.max(1, ...rows.map((r) => r.n));
   if (!tot) return <p className="note">Nessun ordine nel periodo.</p>;
   return (
     <div>
-      {rows.map(([label, n]) => (
-        <div key={label} className="cmp-fstep">
-          <div className="cmp-flab"><span>{label}</span><strong>{num(n)}<span className="cmp-fpct"> · {pct1(n, tot)}</span></strong></div>
-          <div className="cmp-ftrack"><div className="cmp-ffill" style={{ width: (n / top) * 100 + '%' }} /></div>
-        </div>
-      ))}
+      {rows.map((r) => {
+        const open = aperta === r.k;
+        const testa = (<>
+          <div className="cmp-flab"><span>{r.label}{dettaglio ? <span className="cmp-chev" aria-hidden="true">{open ? ' ▾' : ' ▸'}</span> : null}</span><strong>{num(r.n)}<span className="cmp-fpct"> · {pct1(r.n, tot)}</span></strong></div>
+          <div className="cmp-ftrack"><div className="cmp-ffill" style={{ width: (r.n / top) * 100 + '%' }} /></div>
+        </>);
+        return (
+          <div key={r.k} className="cmp-fstep">
+            {dettaglio ? <button type="button" className="cmp-riga" aria-expanded={open} onClick={() => setAperta(open ? null : r.k)}>{testa}</button> : testa}
+            {dettaglio && open ? <div className="cmp-dett">{dettaglio(r.k)}</div> : null}
+          </div>
+        );
+      })}
     </div>
+  );
+}
+
+const giorniMediana = (g: number) => (g === 0 ? 'lo stesso giorno' : `${g.toLocaleString('it-IT', { maximumFractionDigits: 1 })} ${g === 1 ? 'giorno' : 'giorni'} (mediana)`);
+
+// dettaglio degli ordini di una classe (RPC beh_canali): soldi, clienti nuovi, tempi e da dove nel dettaglio
+function DettaglioOrdini({ x, chi }: { x: BehDettaglioOrdini | undefined; chi: 'ultima' | 'prima' }) {
+  if (!x) return <p className="note">Nessun dettaglio per questo canale nel periodo.</p>;
+  const conVoce = x.voci.some((v) => v.voce);
+  const altre = x.ordini - x.voci.reduce((s, v) => s + v.n, 0);
+  return (
+    <>
+      <dl className="cmp-dkv">
+        <dt>Lordo</dt><dd>{eur0(x.lordo)}</dd>
+        <dt>Scontrino medio</dt><dd>{x.ordini ? eur0(x.lordo / x.ordini) : 'n.d.'}</dd>
+        <dt>Clienti al primo ordine</dt><dd>{x.con_email ? `${num(x.nuovi)} su ${num(x.con_email)} · ${pct1(x.nuovi, x.con_email)}` : 'n.d.'}</dd>
+        {x.mediana_giorni != null && <><dt>Dalla prima visita all&#8217;ordine</dt><dd>{giorniMediana(x.mediana_giorni)}</dd></>}
+      </dl>
+      {conVoce && (
+        <>
+          <div className="cmp-dh">{chi === 'ultima' ? 'Da dove, nel dettaglio (campagna, sorgente o sito)' : 'Prima visita, nel dettaglio (campagna, sorgente o sito)'}</div>
+          <ul className="cmp-dlist">
+            {x.voci.map((v) => <li key={v.voce}><span>{voceNome(v.voce)}</span><strong>{num(v.n)}</strong></li>)}
+            {altre > 0 && <li className="muted"><span>Altre voci</span><strong>{num(altre)}</strong></li>}
+          </ul>
+        </>
+      )}
+      {x.landing.length > 0 && (
+        <>
+          <div className="cmp-dh">{chi === 'ultima' ? 'Pagina da cui e\' entrata la visita che ha comprato' : 'Pagina della prima visita'}</div>
+          <ul className="cmp-dlist">{x.landing.map((v) => <li key={v.voce}><span>{paginaNome(v.voce)}</span><strong>{num(v.n)}</strong></li>)}</ul>
+        </>
+      )}
+      <p className="note">{'Clienti al primo ordine = ordini il cui indirizzo email non aveva mai ordinato prima su Shopify (tutta la storia, ordini annullati compresi); gli ordini senza email non si contano.'}</p>
+    </>
+  );
+}
+
+// nomi brevi per la tabella traffico e ordini (le etichette lunghe di SORGENTE non stanno in una cella sul telefono)
+const CORTO: Record<string, string> = { direct: 'Diretto', search: 'Ricerca', social: 'Social', paid_social: 'Ads Meta', email: 'Email', paid_search: 'Ricerca a pagamento', referral: 'Altri siti', unknown: 'Non riconosciuta' };
+
+// card "Traffico e ordini per canale": visite (ShopifyQL) contro ordini con l'ultima visita nello stesso canale
+function TrafficoCanali({ ca, errore }: { ca: BehCanali | null; errore: string }) {
+  const [aperta, setAperta] = useState<string | null>(null);
+  if (errore) return <p className="note warn">{`Visite per canale non lette: ${errore}`}</p>;
+  if (!ca) return <p className="note">Carico le visite per canale...</p>;
+  if (ca.state !== 'on') return null;
+  const v = ca.visite;
+  if (!v.coperte_dal || !v.coperte_al) {
+    return <p className="note">{v.passo_acceso
+      ? 'Nessuna visita letta per i giorni del periodo: il giro delle visite parte ogni mattina, guarda "Giro visite" in Salute.'
+      : 'Il passo visite del modulo e\' spento: visite e conversione per canale compariranno qui quando si accende.'}</p>;
+  }
+  const sess = (k: string) => v.per_classe[k]?.sessioni ?? 0;
+  const ord = (k: string) => v.ordini_coperti[k] ?? 0;
+  const righe = SORGENTE.filter(([k]) => k !== 'none' && (sess(k) > 0 || ord(k) > 0)).sort((a, b) => sess(b[0]) - sess(a[0]));
+  const totV = Object.values(v.per_classe).reduce((s, x) => s + (x?.sessioni ?? 0), 0);
+  const totO = righe.reduce((s, [k]) => s + ord(k), 0);
+  const senzaVisita = ord('none');
+  const parziale = v.coperte_dal > ca.from || v.coperte_al < ca.to;
+  return (
+    <>
+      <table className="dtable cmp-canali">
+        <thead><tr><th>Canale</th><th className="cmp-n">Visite</th><th className="cmp-n">Ordini</th><th className="cmp-n">Conv.</th></tr></thead>
+        <tbody>
+          {righe.map(([k]) => {
+            const s = v.per_classe[k];
+            const open = aperta === k;
+            return (
+              <Fragment key={k}>
+                <tr>
+                  <td><button type="button" className="cmp-tbtn" aria-expanded={open} onClick={() => setAperta(open ? null : k)}>{CORTO[k] ?? k}<span className="cmp-chev" aria-hidden="true">{open ? ' ▾' : ' ▸'}</span></button></td>
+                  <td className="cmp-n">{num(sess(k))}<span className="cmp-q">{pct1(sess(k), totV)}</span></td>
+                  <td className="cmp-n">{num(ord(k))}<span className="cmp-q">{pct1(ord(k), totO)}</span></td>
+                  <td className="cmp-n">{sess(k) ? pct2(ord(k), sess(k)) : 'n.d.'}</td>
+                </tr>
+                {open && (
+                  <tr className="cmp-dtr"><td colSpan={4}>
+                    {s ? <Funnel steps={[['Visite', s.sessioni], ['Con un prodotto nel carrello', s.carrello], ['Arrivate al pagamento', s.checkout], ['Pagamento completato (Shopify)', s.completate]]} />
+                      : <p className="note">{'Nessuna visita registrata in questo canale: gli ordini vengono da visite che Shopify classifica in un altro canale.'}</p>}
+                    {(v.voci[k] ?? []).some((x) => x.voce) && (
+                      <>
+                        <div className="cmp-dh">Da dove arrivano le visite</div>
+                        <ul className="cmp-dlist">{(v.voci[k] ?? []).map((x) => <li key={x.voce}><span>{voceNome(x.voce)}</span><strong>{num(x.sessioni)}{x.completate ? <span className="cmp-fpct">{` · ${num(x.completate)} pagate`}</span> : null}</strong></li>)}</ul>
+                      </>
+                    )}
+                  </td></tr>
+                )}
+              </Fragment>
+            );
+          })}
+          <tr className="cmp-tot"><td>Tutti i canali</td><td className="cmp-n">{num(totV)}</td><td className="cmp-n">{num(totO)}</td><td className="cmp-n">{pct2(totO, totV)}</td></tr>
+        </tbody>
+      </table>
+      <p className="note">{`Visite = sessioni del sito che Shopify registra, quindi solo di chi accetta i cookie. Ordini = ordini del sito la cui ultima visita viene da quel canale, negli stessi giorni. Conversione = ordini diviso visite. La percentuale piccola e' la quota sul totale: un canale con piu' quota di ordini che di visite converte meglio della media. ${senzaVisita ? `${num(senzaVisita)} ordini senza nessuna visita registrata non hanno un canale e restano fuori. ` : ''}Tocca un canale per il percorso delle sue visite (carrello, pagamento) e da dove arrivano.`}</p>
+      {parziale && <p className="note">{`Visite lette dal ${fmtDay(v.coperte_dal)} al ${fmtDay(v.coperte_al)}: il confronto conta solo quei giorni.`}</p>}
+      {v.giorni_mancanti > 0 && <p className="note warn">{`${giorni(v.giorni_mancanti, 'giorno del periodo non ha', 'giorni del periodo non hanno')} visite lette (l'ultimo il ${fmtDay(v.ultimo_giorno_mancante)}): i loro ordini restano fuori dal confronto, che conta solo i giorni con le visite.`}</p>}
+      <p className="note">{'Le visite prendono il canale da Shopify (sito di provenienza e UTM), gli ordini dal percorso dell\'ordine: le regole sono le stesse, ma le due letture non coincidono sempre alla singola visita.'}</p>
+      <p className="note">{`Fonte: ${ca.fonte}.`}</p>
+    </>
   );
 }
 
@@ -133,13 +250,18 @@ function Funnel({ steps }: { steps: [string, number][] }) {
   );
 }
 
-function Dashboard({ d, src, setSrc }: { d: BehOn; src: 'ultima' | 'prima'; setSrc: (s: 'ultima' | 'prima') => void }) {
+function Dashboard({ d, src, setSrc, ca, caErr }: { d: BehOn; src: 'ultima' | 'prima'; setSrc: (s: 'ultima' | 'prima') => void; ca: BehCanali | null; caErr: string }) {
   const o = d.ordini, f = d.fonti, c = d.clienti, p = d.premia;
   const qCur = quota(o.online_tracciati, o.online_pronti), qPrev = quota(o.prev_online_tracciati, o.prev_online_pronti);
   const puntiQuota = qCur !== null && qPrev !== null ? qCur - qPrev : null;
   const visite = src === 'ultima' ? f.ultima_visita : f.prima_visita;
-  const sorgenti: [string, number][] = SORGENTE.filter(([k]) => (visite[k] ?? 0) > 0).map(([k, label]) => [label, visite[k]]);
-  for (const [k, n] of Object.entries(visite)) if (!SORGENTE.some(([s]) => s === k) && n > 0) sorgenti.push([k || 'Sorgente vuota', n]);
+  const sorgenti: Riga[] = SORGENTE.filter(([k]) => (visite[k] ?? 0) > 0).map(([k, label]) => ({ k, label, n: visite[k] }));
+  for (const [k, n] of Object.entries(visite)) if (!SORGENTE.some(([s]) => s === k) && n > 0) sorgenti.push({ k, label: k || 'Sorgente vuota', n });
+  // dettaglio di una classe dalla seconda RPC (beh_canali), che arriva dopo la prima: mentre carica o se fallisce lo si dice
+  const dettOrdini = (k: string) => (caErr ? <p className="note warn">{`Dettaglio non letto: ${caErr}`}</p>
+    : !ca ? <p className="note">Carico il dettaglio...</p>
+    : ca.state !== 'on' ? null
+    : <DettaglioOrdini x={ca.ordini[src][k]} chi={src} />);
   // costo per ordine: null senza spesa letta o senza ordini (o senza periodo prima confrontabile), mai "-100%" su un vuoto
   const cpa = f.spesa_meta != null && f.ordini_cpa ? f.spesa_meta / f.ordini_cpa : null;
   const cpaPrev = f.prev_ordini_cpa && f.prev_spesa_meta != null ? f.prev_spesa_meta / f.prev_ordini_cpa : null;
@@ -202,10 +324,10 @@ function Dashboard({ d, src, setSrc }: { d: BehOn; src: 'ultima' | 'prima'; setS
           <button type="button" className={src === 'ultima' ? 'on' : ''} onClick={() => setSrc('ultima')}>Ultima visita</button>
           <button type="button" className={src === 'prima' ? 'on' : ''} onClick={() => setSrc('prima')}>Prima visita</button>
         </div>
-        <Righe rows={sorgenti} />
+        <Righe rows={sorgenti} dettaglio={dettOrdini} />
         <p className="note">{src === 'ultima'
-          ? 'Ultima visita = da dove e\' arrivata la cliente la volta in cui ha comprato. Solo ordini del sito con attribuzione finita.'
-          : 'Prima visita = la prima volta che Shopify ha visto la cliente, anche settimane prima dell\'ordine. Solo ordini del sito con attribuzione finita.'}</p>
+          ? 'Ultima visita = da dove e\' arrivata la cliente la volta in cui ha comprato. Solo ordini del sito con attribuzione finita. Tocca un canale per il dettaglio.'
+          : 'Prima visita = la prima volta che Shopify ha visto la cliente, anche settimane prima dell\'ordine. Solo ordini del sito con attribuzione finita. Tocca un canale per il dettaglio.'}</p>
         {fonteDati(`${f.fonte}`)}
 
         <h3 className="cmp-h3">Ads Meta</h3>
@@ -248,6 +370,11 @@ function Dashboard({ d, src, setSrc }: { d: BehOn; src: 'ultima' | 'prima'; setS
             <p className="note">{`Con le Collection il primo tocco apre la vetrina dentro Instagram: i click sul link contano anche quello, le uscite contano solo chi va sul sito. Le pagine caricate le conta il pixel, quindi solo chi accetta i cookie. Dati al ${fmtDay(f.ads.dati_al)}.`}</p>
           </>
         )}
+      </section>
+
+      <section className="card">
+        <h2>Traffico e ordini per canale</h2>
+        <TrafficoCanali ca={ca} errore={caErr} />
       </section>
 
       <section className="card">
@@ -304,6 +431,8 @@ export default function Comportamento({ onBack }: { onBack: () => void }) {
   const [days, setDays] = useState(30);
   const [d, setD] = useState<BehDash | null>(null);
   const [src, setSrc] = useState<'ultima' | 'prima'>('ultima');
+  const [ca, setCa] = useState<BehCanali | null>(null);
+  const [caErr, setCaErr] = useState('');
 
   useEffect(() => {
     csClient.auth.getSession().then(({ data }) => setSession(data.session ? 'in' : 'out'));
@@ -318,6 +447,15 @@ export default function Comportamento({ onBack }: { onBack: () => void }) {
     fetchBehDashboard(days).then((x) => { if (vivo) setD(x); }).catch((e: Error) => { if (vivo) setErr(e.message); });
     return () => { vivo = false; };
   }, [session, days]);
+  // seconda lettura sullo stesso periodo che ha dato la prima (from e to di beh_dashboard): una sua risposta vecchia
+  // non sovrascrive quella del periodo nuovo, e un suo errore resta nella sua card
+  useEffect(() => {
+    if (!d || d.state !== 'on') return;
+    let vivo = true;
+    setCa(null); setCaErr('');
+    fetchBehCanali(d.from, d.to).then((x) => { if (vivo) setCa(x); }).catch((e: Error) => { if (vivo) setCaErr(e.message); });
+    return () => { vivo = false; };
+  }, [d]);
 
   const doLogin = async () => {
     setBusy(true); setErr('');
@@ -362,5 +500,5 @@ export default function Comportamento({ onBack }: { onBack: () => void }) {
   if (err) return <div className="screen scr-comportamento">{header}{periodo}<div className="card err">{err}</div></div>;
   if (!d) return <div className="screen scr-comportamento">{header}{periodo}<p className="muted center">Carico i numeri...</p></div>;
   if (d.state !== 'on') return <div className="screen scr-comportamento">{header}<div className="card muted center">Sezione non attiva (flag beh_enabled spento).</div></div>;
-  return <div className="screen scr-comportamento">{header}{periodo}<Dashboard d={d} src={src} setSrc={setSrc} /></div>;
+  return <div className="screen scr-comportamento">{header}{periodo}<Dashboard d={d} src={src} setSrc={setSrc} ca={ca} caErr={caErr} /></div>;
 }

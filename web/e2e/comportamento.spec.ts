@@ -48,10 +48,37 @@ type Opzioni = {
   flag: 'true' | 'false'; sessione?: boolean; chi?: string;
   /** risposta della RPC per p_days: oggetto, { errore } per un errore PostgREST, ritardo in ms */
   rpc?: (days: number) => { body?: unknown; errore?: { code: string; message: string }; ms?: number };
+  /** risposta della RPC beh_canali (migr 0217) per il periodo che la pagina le passa */
+  canali?: (from: string, to: string) => { body?: unknown; errore?: { code: string; message: string } };
 };
+
+/** Risposta di beh_canali come la costruisce la 0217 (chiavi e tipi veri, numeri inventati, coerenti con dash()). */
+function canaliFinti(from: string, to: string) {
+  const dett = (ordini: number, voci: { voce: string; n: number }[], landing: { voce: string; n: number }[] = []) =>
+    ({ ordini, lordo: ordini * 150, con_email: ordini, nuovi: Math.max(0, ordini - 1), mediana_giorni: ordini > 5 ? 2 : 0, voci, landing });
+  return {
+    state: 'on', from, to, fonte: 'Shopify: visite da ShopifyQL (beh_shop_sessions_daily), ordini del sito da beh_order_origin',
+    visite: {
+      passo_acceso: true, dal: '2026-02-01', al: to, coperte_dal: from, coperte_al: to, giorni_mancanti: 0, ultimo_giorno_mancante: null,
+      per_classe: {
+        direct: { sessioni: 6530, carrello: 157, checkout: 176, completate: 53 }, search: { sessioni: 2200, carrello: 120, checkout: 90, completate: 36 },
+        social: { sessioni: 3000, carrello: 110, checkout: 70, completate: 24 }, paid_social: { sessioni: 2100, carrello: 33, checkout: 14, completate: 5 },
+        email: { sessioni: 540, carrello: 81, checkout: 43, completate: 12 },
+      },
+      voci: { paid_social: [{ voce: 'COLD', sessioni: 1500, completate: 3 }, { voce: 'Catalog', sessioni: 600, completate: 2 }], direct: [{ voce: '', sessioni: 6530, completate: 53 }] },
+      ordini_coperti: { direct: 40, search: 20, social: 15, paid_social: 8, email: 2, referral: 1, unknown: 1, none: 33 },
+    },
+    ordini: {
+      ultima: { direct: dett(40, [{ voce: '', n: 40 }], [{ voce: '/', n: 12 }]), paid_social: dett(8, [{ voce: 'COLD', n: 6 }, { voce: 'Catalog', n: 2 }], [{ voce: '/products/lea-bag-vernice-rosso', n: 3 }, { voce: 'checkout', n: 1 }]),
+        none: dett(33, [{ voce: '', n: 33 }]) },
+      prima: { direct: dett(30, [{ voce: '', n: 30 }]), paid_social: dett(10, [{ voce: 'COLD', n: 9 }, { voce: 'Catalog', n: 1 }]) },
+    },
+  };
+}
 
 async function apri(page: Page, hash: string, opts: Opzioni) {
   const chiamate: number[] = [];
+  const periodiCanali: string[] = [];
   const errori: string[] = [];
   page.on('pageerror', (e) => errori.push(e.message));
   await page.addInitScript(({ sessione, chi }) => {
@@ -74,10 +101,17 @@ async function apri(page: Page, hash: string, opts: Opzioni) {
       if (r.errore) return json({ ...r.errore, details: null, hint: null }, 403);
       return json(r.body);
     }
+    if (url.pathname.endsWith('/rest/v1/rpc/beh_canali') && req.method() === 'POST') {
+      const b = req.postDataJSON() as { p_from: string; p_to: string };
+      periodiCanali.push(`${b.p_from}..${b.p_to}`);
+      const r = (opts.canali ?? ((f: string, t: string) => ({ body: canaliFinti(f, t) })))(b.p_from, b.p_to);
+      if (r.errore) return json({ ...r.errore, details: null, hint: null }, 400);
+      return json(r.body);
+    }
     return json([]);
   });
   await page.goto(hash);
-  return { chiamate, errori };
+  return { chiamate, periodiCanali, errori };
 }
 
 const tessera = (page: Page) => page.locator('.ds-qbtn, .ds-mcard', { hasText: 'Comportamento' });
@@ -148,6 +182,60 @@ test('cambio di periodo rapido: la risposta lenta dei 30 giorni non copre quella
   await page.waitForTimeout(2000);
   await expect(cardScura(page)).toHaveText('72,5%');
   expect(r.chiamate).toEqual([30, 7]);
+});
+
+test('canali (migr 0217): beh_canali col periodo di beh_dashboard, tabella traffico e ordini, dettaglio apribile di visite e ordini', async ({ page }) => {
+  const r = await apri(page, '#comportamento', { flag: 'true', sessione: true, chi: 'Ale' });
+  await expect(cardScura(page)).toHaveText('72,5%');
+  // stessi giorni della prima risposta: from di dash(30) e to 2026-10-24
+  await expect.poll(() => r.periodiCanali).toEqual([`${dash(30).from}..2026-10-24`]);
+  const tabella = page.locator('.cmp-canali');
+  const riga = (nome: string) => tabella.locator('tr', { has: page.locator('.cmp-tbtn', { hasText: nome }) });
+  // Ads Meta: 2100 visite (14,6% di 14.370), 8 ordini (9,2% degli 87 con visita), conversione 8/2100 = 0,38%
+  await expect(riga('Ads Meta')).toContainText('2100');
+  await expect(riga('Ads Meta')).toContainText('14,6%');
+  await expect(riga('Ads Meta')).toContainText('0,38%');
+  await expect(tabella.locator('tr.cmp-tot')).toContainText('14.370');
+  await expect(tabella.locator('tr.cmp-tot')).toContainText('87');
+  await expect(page.getByText('33 ordini senza nessuna visita registrata non hanno un canale', { exact: false })).toBeVisible();
+  // un tocco apre il percorso delle visite e da dove arrivano; un secondo lo chiude
+  await tabella.locator('.cmp-tbtn', { hasText: 'Ads Meta' }).click();
+  await expect(tabella.locator('.cmp-dtr')).toContainText('Con un prodotto nel carrello');
+  await expect(tabella.locator('.cmp-dtr')).toContainText('COLD');
+  await tabella.locator('.cmp-tbtn', { hasText: 'Ads Meta' }).click();
+  await expect(tabella.locator('.cmp-dtr')).toHaveCount(0);
+  // "Da dove arrivano gli ordini": la riga Ads Meta apre il dettaglio degli ordini (ultima visita)
+  await page.locator('.cmp-riga', { hasText: 'Ads Meta' }).click();
+  const dett = page.locator('.cmp-dett');
+  await expect(dett).toContainText('Scontrino medio');
+  await expect(dett).toContainText('7 su 8');
+  await expect(dett).toContainText('COLD');
+  await expect(dett).toContainText('Pagina di pagamento');
+  // prima visita: stesso canale, numeri della prima visita
+  await page.locator('.seg button', { hasText: 'Prima visita' }).click();
+  await expect(dett).toContainText('9 su 10');
+  const testo = await page.locator('.scr-comportamento').innerText();
+  expect(testo).not.toContain(String.fromCharCode(0x2014));
+  expect(testo).not.toMatch(/NaN|undefined|Infinity/);
+  expect(r.errori).toEqual([]);
+});
+
+test('canali: un errore di beh_canali resta nella sua card e nel dettaglio, il resto della pagina c\'e\'', async ({ page }) => {
+  const r = await apri(page, '#comportamento', { flag: 'true', sessione: true, chi: 'Ale', canali: () => ({ errore: { code: '22023', message: 'beh_canali: periodo non valido' } }) });
+  await expect(cardScura(page)).toHaveText('72,5%');
+  await expect(page.getByText('Visite per canale non lette: beh_canali: periodo non valido')).toBeVisible();
+  await page.locator('.cmp-riga', { hasText: 'Ads Meta' }).click();
+  await expect(page.locator('.cmp-dett')).toContainText('Dettaglio non letto');
+  await expect(page.locator('.kpi', { hasText: 'Riacquisto entro 90 giorni' })).toContainText('2,4%');
+  expect(r.errori).toEqual([]);
+});
+
+test('canali: passo visite spento e nessuna visita letta lo dice, senza tabella', async ({ page }) => {
+  const spento = (f: string, t: string) => { const x = canaliFinti(f, t); x.visite = { ...x.visite, passo_acceso: false, dal: null as unknown as string, al: null as unknown as string,
+    coperte_dal: null as unknown as string, coperte_al: null as unknown as string, per_classe: {} as typeof x.visite.per_classe, ordini_coperti: {} as typeof x.visite.ordini_coperti }; return { body: x }; };
+  await apri(page, '#comportamento', { flag: 'true', sessione: true, chi: 'Ale', canali: spento });
+  await expect(page.getByText('Il passo visite del modulo e\' spento', { exact: false })).toBeVisible();
+  await expect(page.locator('.cmp-canali')).toHaveCount(0);
 });
 
 test('zero ordini nel periodo: niente divisioni per zero a schermo', async ({ page }) => {
