@@ -17,6 +17,7 @@ const read = (p) => readFileSync(ROOT + p, 'utf8').replace(/\r\n/g, '\n');
 const M = read('supabase/migrations/0169_beh_schema.sql');
 const M170 = read('supabase/migrations/0170_beh_meta.sql');
 const M171 = read('supabase/migrations/0171_beh_dashboard.sql');
+const M217 = read('supabase/migrations/0217_beh_sessioni_canali.sql');
 const SRC = read('supabase/functions/beh-sync/index.ts');
 const RLS = read('tests/beh_rls.sql');
 const noSql = (s) => s.replace(/--[^\n]*/g, '');
@@ -225,7 +226,17 @@ console.log('\n== Test vivo tests/beh_rls.sql ==');
 const edgeViolations = (src) => {
   const f = noTs(src).replace(/\s+/g, ' ');
   const v = [];
-  if (/\bsb ?\. ?rpc ?\(/.test(f) || /\/rest\/v1/.test(f) || /\.functions ?\. ?invoke ?\(/.test(f)) v.push('rpc, REST o invoke diretti');
+  if (/\/rest\/v1/.test(f) || /\.functions ?\. ?invoke ?\(/.test(f)) v.push('REST o invoke diretti');
+  // v4 (01-12): rpc ammesse solo a funzioni beh_* col nome letterale, con l'error destrutturato e mai ritentate
+  // (beh_sessioni_sostituisci cancella e riscrive: una scrittura non si ritenta)
+  const rpcTutte = [...f.matchAll(/\bsb ?\. ?rpc ?\(/g)].length;
+  const rpcLit = [...f.matchAll(/\bsb ?\. ?rpc ?\( ?'(\w+)'/g)];
+  if (rpcTutte !== rpcLit.length) v.push(`${rpcTutte - rpcLit.length} rpc con nome non letterale`);
+  for (const m of rpcLit) {
+    if (!m[1].startsWith('beh_')) v.push(`rpc a ${m[1]}`);
+    const prima = f.slice(Math.max(0, m.index - 140), m.index);
+    if (!/const \{[^}]*\berror\b[^}]*\} = await $/.test(prima)) v.push(`rpc ${m[1]} senza error destrutturato o ritentata`);
+  }
   const tutti = [...f.matchAll(/\bsb ?\. ?from ?\(/g)].length;
   const acc = [...f.matchAll(/\bsb ?\. ?from ?\( ?'(\w+)' ?\) ?\. ?(\w+) ?\(/g)];
   if (tutti !== acc.length) v.push(`${tutti - acc.length} accessi con tabella non letterale`);
@@ -271,7 +282,7 @@ console.log('\n== Edge beh-sync: flag, accessi, scritture solo beh_*, token ==')
   t('19. autoprova: togliere il controllo del passo spento rende rossa la 19', !noop(SRC.replace("if (action === 'run' && !stepsOn.includes(step)) return json({ ok: true, skipped: 'step_spento', step });", '')));
   t('19. autoprova: un flag acceso con qualunque valore rende rossa la 19', !noop(SRC.replace(".trim().toLowerCase() === 'true';", ".trim().length > 0;")));
   const viol = edgeViolations(SRC);
-  t('20 accessi: nessun rpc; letture solo app_config, app_flags e beh_*; scritture solo beh_* e health_log; error sempre destrutturato; ritentate solo letture e upsert idempotenti; chiavi health solo beh_*', viol.length === 0, viol.join(' | '));
+  t('20 accessi: rpc solo a funzioni beh_* e mai ritentate; letture solo app_config, app_flags e beh_*; scritture solo beh_* e health_log; error sempre destrutturato; ritentate solo letture e upsert idempotenti; chiavi health solo beh_*', viol.length === 0, viol.join(' | '));
   const anchor = "  if (action !== 'run' && action !== 'backfill')";
   const injS = (x) => SRC.replace(anchor, `  ${x}\n${anchor}`);
   const MUT_S = [
@@ -281,6 +292,9 @@ console.log('\n== Edge beh-sync: flag, accessi, scritture solo beh_*, token ==')
     ['scrittura ritentata su due righe', "await retryOnce(() => sb.from('beh_order_origin')\n    .upsert({}));"],
     ['chiave health in template di un altro modulo', "await health(`ce_${'drift'}`, 'x', 1, 'error');"],
     ['tabella non letterale', "const tab = 'shopify_orders'; await sb.from(tab).delete();"],
+    ['rpc del modulo ritentata (cancella e riscrive)', "const { error: e2 } = await retryOnce(() => sb.rpc('beh_sessioni_sostituisci', {}));"],
+    ['rpc del modulo senza error', "const { data: d2 } = await sb.rpc('beh_sessioni_sostituisci', {});"],
+    ['rpc col nome non letterale', "const fn = 'beh_x'; const { error: e3 } = await sb.rpc(fn, {});"],
   ];
   for (const [nome, mut] of MUT_S) {
     const ss = injS(mut);
@@ -307,8 +321,10 @@ console.log('\n== Edge beh-sync: flag, accessi, scritture solo beh_*, token ==')
   t('28d. autoprova: togliere outbound_clicks dalla costante fa diventare rossa la guardia 28d', !campiMeta(SRC.replace("inline_link_clicks,outbound_clicks,actions", 'inline_link_clicks,actions')));
   t('28e outbound assente su tutte le righe con click = warn', /const senzaOutbound = tot\.link > 0 && !ins\.some\(\(r\) => Array\.isArray\(r\.outbound_clicks\)\);/.test(SRC)
     && /\(vuoto \|\| sErr \|\| senzaOutbound\) \? 'warn' : 'ok'/.test(SRC) && /vuoto \|\| sErr \|\| senzaOutbound \|\| !chiuso \? 'warn' : 'ok'/.test(SRC));
-  t('28f finestra meta: giro fino a ieri, backfill mai oltre oggi escluso', /let to = step === 'meta' \? romeDate_\(0\) : romeDate_\(-1\);/.test(SRC) && /if \(step === 'meta' && to > romeDate_\(0\)\) to = romeDate_\(0\);/.test(SRC));
-  t('28g token controllato per passo (il passo meta non chiede il token Shopify)', /if \(step === 'ordini' && !token\) return fail\('token'/.test(SRC) && /if \(step === 'meta' && !metaToken\) return fail\('token'/.test(SRC));
+  // v4 (01-12): la regola di meta vale anche per sessioni, cioe' per ogni passo che non e' ordini
+  t('28f finestra meta e sessioni: giro fino a ieri, backfill mai oltre oggi escluso', /let to = step === 'ordini' \? romeDate_\(-1\) : romeDate_\(0\);/.test(SRC) && /if \(step !== 'ordini' && to > romeDate_\(0\)\) to = romeDate_\(0\);/.test(SRC)
+    && /const STEPS = \['ordini', 'meta', 'sessioni'\];/.test(SRC));
+  t('28g token controllato per passo (meta non chiede il token Shopify, ordini e sessioni si\')', /if \(\(step === 'ordini' \|\| step === 'sessioni'\) && !token\) return fail\('token'/.test(SRC) && /if \(step === 'meta' && !metaToken\) return fail\('token'/.test(SRC));
   t('28h metaGet: nodo singolo solo alla prima pagina', /if \(!Array\.isArray\(j\?\.data\)\) \{ if \(pages === 1\) return \[j\]; throw new Error/.test(SRC));
   t('28c stessa Graph e stesso account di ads-sync', /const GRAPH = 'https:\/\/graph\.facebook\.com\/v21\.0';/.test(SRC) && /const AD_ACCOUNT = 'act_686034712784477';/.test(SRC)
     && read('supabase/functions/ads-sync/index.ts').includes("const GRAPH = 'https://graph.facebook.com/v21.0';") && read('supabase/functions/ads-sync/index.ts').includes("const AD_ACCOUNT = 'act_686034712784477';"));
@@ -411,6 +427,113 @@ console.log('\n== PURE:beh-meta, ritagliato dal sorgente ==');
   t('65 valore negativo o decimale: 0 o arrotondato', metaRow_({ ad_id: '1', date_start: '2026-10-24', inline_link_clicks: '-3', outbound_clicks: [{ action_type: 'outbound_click', value: '2.6' }] }, 's').link_clicks === 0
     && metaRow_({ ad_id: '1', date_start: '2026-10-24', outbound_clicks: [{ action_type: 'outbound_click', value: '2.6' }] }, 's').outbound_clicks === 3);
   t('66 to escluso -> until incluso di Meta, anche sul cambio ora', metaUntil_('2026-10-26') === '2026-10-25' && metaUntil_('2026-03-30') === '2026-03-29' && metaUntil_('2026-11-01') === '2026-10-31');
+}
+
+console.log('\n== Migrazione 0217 (passo sessioni e RPC beh_canali) ==');
+{
+  const viol = migViolations(M217);
+  t('70 additiva come la 0169 (stessa guardia 1)', viol.length === 0, viol.join(' | '));
+  t('70a autoprova: un grant su una tabella core nella 0217 fa diventare rossa la guardia', migViolations(M217.replace('\ncommit;', '\ngrant select on shopify_orders to anon;\ncommit;')).length > 0);
+  t('71 tabella: PK sulle sei dimensioni, classi ammesse, numeri non negativi, RLS, REVOKE e grant al solo service_role',
+    /constraint beh_shop_sessions_daily_pk primary key \(day, referrer_source, referrer_name, utm_source, utm_medium, utm_campaign\)/.test(M217)
+    && /constraint beh_shop_sessions_daily_src_ck check \(src in \('direct', 'search', 'social', 'email', 'paid_social', 'paid_search', 'referral', 'unknown'\)\)/.test(M217)
+    && /alter table beh_shop_sessions_daily enable row level security;/.test(M217) && /revoke all on beh_shop_sessions_daily from public, anon, authenticated;/.test(M217)
+    && /grant select, insert, update, delete on beh_shop_sessions_daily to service_role;/.test(M217));
+  // le classi della tabella sono le stesse di beh_order_origin (0169) tranne 'none' e '' (una visita ha sempre un canale)
+  const cls169 = (M.match(/beh_order_origin_last_src_ck check \(last_src in \(([^)]*)\)\)/)?.[1] ?? '').split(',').map((x) => x.trim().replace(/'/g, '')).filter((x) => x && x !== 'none').sort().join(',');
+  const cls217 = (M217.match(/beh_shop_sessions_daily_src_ck check \(src in \(([^)]*)\)\)/)?.[1] ?? '').split(',').map((x) => x.trim().replace(/'/g, '')).sort().join(',');
+  t('71a classi delle visite = classi degli ordini senza none', cls169.length > 20 && cls169 === cls217, `${cls169} | ${cls217}`);
+  const fs = M217.slice(M217.indexOf('create or replace function public.beh_sessioni_sostituisci'), M217.indexOf('grant execute on function public.beh_sessioni_sostituisci'));
+  t('72 sostituzione: finestra 1-62 giorni, righe fuori finestra e giorno senza righe = errore PRIMA del delete, poi delete e insert',
+    /if p_from is null or p_to is null or p_to <= p_from or p_to - p_from > 62 then/.test(fs)
+    && fs.indexOf('x.day < p_from or x.day >= p_to') > 0 && fs.indexOf('x.day < p_from or x.day >= p_to') < fs.indexOf('delete from beh_shop_sessions_daily')
+    && fs.indexOf('if v_buco is not null then') > 0 && fs.indexOf('if v_buco is not null then') < fs.indexOf('delete from beh_shop_sessions_daily')
+    && /delete from beh_shop_sessions_daily where day >= p_from and day < p_to;/.test(fs) && fs.indexOf('insert into beh_shop_sessions_daily') > fs.indexOf('delete from beh_shop_sessions_daily'));
+  t('72a la funzione che cancella e\' revocata a public, anon e authenticated e concessa al solo service_role',
+    /revoke all on function public\.beh_sessioni_sostituisci\(date, date, jsonb\) from public, anon, authenticated;\ngrant execute on function public\.beh_sessioni_sostituisci\(date, date, jsonb\) to service_role;/.test(M217)
+    && /security definer set search_path to 'public'/.test(fs));
+  const rc = M217.slice(M217.indexOf('create or replace function public.beh_canali'), M217.indexOf('grant execute on function public.beh_canali'));
+  t('73 beh_canali: security definer, cancello email_del_team con 42501 prima di ogni lettura, off a flag spento, periodo validato (mai oggi)',
+    /language plpgsql stable security definer set search_path to 'public'/.test(rc)
+    && rc.indexOf("if not public.email_del_team(v_email) then") > 0 && rc.indexOf("using errcode = '42501'") < rc.indexOf('from beh_shop_sessions_daily')
+    && /return jsonb_build_object\('state', 'off'\);/.test(rc) && /p_to - p_from > 365 or p_to >= v_today then/.test(rc)
+    && /revoke all on function public\.beh_canali\(date, date\) from public, anon;\ngrant execute on function public\.beh_canali\(date, date\) to authenticated;/.test(M217));
+  t('73a gli ordini di beh_canali sono quelli di "Da dove arrivano gli ordini" (sito, non prova, non cancellati, attribuzione finita, giorni del periodo)',
+    /where b\.canale = 'online_store' and not b\.is_test and not b\.is_cancelled and b\.ready and b\.day between p_from and p_to/.test(rc)
+    && /o\.canale = 'online_store' and not o\.is_test and not o\.is_cancelled and o\.ready and o\.day between v_from and v_end/.test(M171));
+  t('73b la conversione usa gli ordini dei soli giorni coperti dalle visite, e i giorni senza visite si contano',
+    /v_vfrom := greatest\(p_from, v_dal\);/.test(rc) && /v_vto   := least\(p_to, v_al\);/.test(rc)
+    // Gate 2 del 01-12: solo i giorni che hanno visite lette (un giorno senza visite gonfiava la conversione)
+    && /'ordini_coperti', \(select coalesce\(jsonb_object_agg\(c\.last_src, c\.n\), '\{\}'::jsonb\)\n\s+from \(select last_src, count\(\*\) as n from o\n\s+where v_vfrom is not null and o\.day between v_vfrom and v_vto\n\s+and exists \(select 1 from beh_shop_sessions_daily s where s\.day = o\.day\)\n\s+group by last_src\) c\)/.test(rc)
+    && /where not exists \(select 1 from beh_shop_sessions_daily s where s\.day = g\.d::date\);/.test(rc) && /'giorni_mancanti', coalesce\(v_buchi, 0\)/.test(rc));
+  t('73c nuovo cliente dal primo ordine Shopify della stessa email (senza email = non si sa, mai "nuovo")',
+    /select lower\(btrim\(p\.email\)\) as email_n, min\(p\.created_at_shop\) as primo/.test(rc) && /case when o\.email_n is null or o\.created_at_shop is null then null else o\.created_at_shop <= pr\.primo end as nuovo/.test(rc)
+    && (rc.match(/'con_email', count\(x\.nuovo\), 'nuovi', count\(\*\) filter \(where x\.nuovo\)/g) ?? []).length === 2);
+  t('74 cron beh-sync-sessioni alle 06:23 col cancello sul flag, timeout 60 s, prova nella transazione', cronGate(M217, 'beh-sync-sessioni', '23 6') && /timeout_milliseconds := 60000/.test(M217)
+    && /'cron_create'/.test(M217) && /command like '%where exists%beh_enabled%'/.test(M217));
+  const RLS217 = read('tests/beh_canali_rls.sql');
+  t('74a prova viva tests/beh_canali_rls.sql: rilettura che toglie una combinazione, rifiuti senza danni, conteggi indipendenti, 42501, off, ruoli',
+    /KO V2: rilettura/.test(RLS217) && /KO V3: una sostituzione rifiutata ha toccato/.test(RLS217) && /KO D3: giorni_mancanti/.test(RLS217) && /KO D5: ordini_coperti/.test(RLS217)
+    && /KO D6: ordini per classe/.test(RLS217) && /KO D8: periodo che arriva a oggi/.test(RLS217) && /KO D9: un account fuori dal team/.test(RLS217) && /KO D10: a flag spento/.test(RLS217)
+    && /raise exception 'TEST_OK: V D U N verdi/.test(RLS217));
+}
+
+console.log('\n== Edge beh-sync, passo sessioni ==');
+{
+  const blocco = SRC.slice(SRC.indexOf("  if (step === 'sessioni') {"), SRC.indexOf('    // --- lettura degli ordini creati nella finestra'));
+  t('75 il passo sessioni sostituisce i giorni con la RPC (mai upsert, mai ritentata) sulla stessa finestra [from, to) del giro',
+    blocco.length > 500 && /const \{ data: scritte, error: rpcErr \} = await sb\.rpc\('beh_sessioni_sostituisci', \{ p_from: from, p_to: to, p_rows: rows \}\);/.test(blocco)
+    && !/\.upsert\(/.test(blocco) && !/retryOnce\(\(\) => sb\.rpc/.test(SRC));
+  t('75a righe fuori dalla finestra scartate e dette (warn), righe fuse sulla PK prima della scrittura',
+    /const rows = sessMerge_\(lette\.filter\(\(r\) => isDay\(r\.day\) && r\.day >= from && r\.day < to\)\);/.test(blocco) && /fuori \|\| !chiuso \? 'warn' : 'ok'/.test(blocco));
+  const ls = SRC.slice(SRC.indexOf('const leggiSessioni = async'), SRC.indexOf("if (action === 'diag' && step === 'sessioni')"));
+  t('76 lettura ShopifyQL: parseErrors = errore, colonne attese controllate, risposta al LIMIT = troncata (errore, mai sostituzione parziale)',
+    /if \(pe\.length\) throw new Error\('ShopifyQL: '/.test(ls) && /const manca = \[\.\.\.SESS_DIM, \.\.\.SESS_MET\]\.filter\(\(c\) => !cols\.includes\(c\)\);/.test(ls)
+    && /if \(raw\.length >= limit\) throw new Error/.test(ls) && /const SESS_LIMIT = 5000;/.test(SRC) && /await leggiSessioni\(from, until, SESS_LIMIT\)/.test(blocco)
+    && /const until = metaUntil_\(to\);/.test(blocco));
+  t('76a diag sessioni: legge ieri senza scrivere', (() => { const dg = SRC.slice(SRC.indexOf("if (action === 'diag' && step === 'sessioni')"), SRC.indexOf("  if (action === 'diag') {"));
+    return dg.length > 100 && /leggiSessioni\(ieri, ieri, 500\)/.test(dg) && !/sb\.(rpc|from)/.test(dg); })());
+  t('76b un errore del passo chiude il giro in error e scrive la chiave beh_sessioni (hkey)', /return fail\('sessioni', msg, 502\);/.test(blocco) && /await closeRun\('error'/.test(blocco) && /await health\(hkey\(\), `sessioni \$\{from\}\.\.\$\{to\}/.test(blocco));
+}
+
+console.log('\n== PURE:beh-sessioni, ritagliato dal sorgente ==');
+{
+  const cut = (nome) => { const B = `// ==== PURE:${nome} BEGIN ====`, E = `// ==== PURE:${nome} END ====`; const i = SRC.indexOf(B), j = SRC.indexOf(E);
+    if (i < 0 || j < 0) { console.error(`marcatori PURE:${nome} non trovati in beh-sync`); process.exit(1); } return SRC.slice(i + B.length, j).trim(); };
+  const TMP3 = `${ROOT}tests/_beh_sessioni.tmp.ts`;
+  // il blocco usa le espressioni e cut_ del blocco ordini: si ritagliano tutti e due, nello stesso ordine del sorgente
+  writeFileSync(TMP3, `${cut('beh-ordini')}\n${cut('beh-sessioni')}\nexport { sessQuery_, sessObj_, sessClass_, sessRow_, sessMerge_, srcClass_ };\n`, 'utf8');
+  let S;
+  try { S = await import(pathToFileURL(TMP3).href); }
+  finally { try { unlinkSync(TMP3); } catch { /* niente */ } }
+  const { sessQuery_, sessObj_, sessClass_, sessRow_, sessMerge_ } = S;
+  const k = (rs, name, src, med) => sessClass_({ referrer_source: rs, referrer_name: name, utm_source: src, utm_medium: med });
+  // righe vere di ShopifyQL del 20-26 novembre 2026
+  t('80 FacebookAds/cpm = paid_social da qualunque referrer (direct, social facebook, social instagram, vuoto)',
+    k('direct', '', 'FacebookAds', 'cpm') === 'paid_social' && k('social', 'facebook', 'FacebookAds', 'cpm') === 'paid_social' && k('social', 'instagram', 'FacebookAds', 'cpm') === 'paid_social' && k('', '', 'FacebookAds', 'cpm') === 'paid_social'
+    && k('social', 'instagram', 'facebook', 'paid') === 'paid_social' && k('direct', '', 'facebook', 'cpc') === 'paid_social');
+  t('81 Klaviyo/email = email anche con referrer direct, search google o unknown (webmail)', k('direct', '', 'Klaviyo', 'email') === 'email' && k('search', 'google', 'Klaviyo', 'email') === 'email'
+    && k('unknown', 'ui-deref', 'Klaviyo', 'email') === 'email' && k('email', 'gmail', '', '') === 'email' && k('unknown', 'substack', 'substack', 'email') === 'email');
+  t('82 organico: instagram senza UTM e ig/social = social, google = search, google/product_sync = search', k('social', 'instagram', '', '') === 'social' && k('social', 'instagram', 'ig', 'social') === 'social'
+    && k('direct', '', 'ig', 'social') === 'social' && k('social', 'instagram', 'IGShopping', 'Social') === 'social' && k('search', 'google', '', '') === 'search' && k('direct', '', 'google', 'product_sync') === 'search' && k('search', 'yahoo!', '', '') === 'search');
+  t('83 direct senza UTM = direct; vuoto del tutto = direct; sito sconosciuto = referral; UTM sconosciuto = unknown',
+    k('direct', '', '', '') === 'direct' && k('', '', '', '') === 'direct' && k('unknown', 'drawnames', '', '') === 'referral' && k('direct', '', 'chatgpt.com', '') === 'unknown' && k('direct', '', 'shopmy', '') === 'unknown');
+  t('83a google/cpc = paid_search (nessun caso vero oggi, stessa regola degli ordini)', k('search', 'google', 'google', 'cpc') === 'paid_search' && S.srcClass_({ referrerUrl: 'https://www.google.com/', utmParameters: { source: 'google', medium: 'cpc' } }) === 'paid_search');
+  t('84 query con date assolute, UNTIL incluso, LIMIT e le colonne che la lettura controlla',
+    sessQuery_('2026-11-20', '2026-11-26', 5000) === 'FROM sessions SHOW sessions, sessions_with_cart_additions, sessions_that_reached_checkout, sessions_that_completed_checkout GROUP BY day, referrer_source, referrer_name, utm_source, utm_medium, utm_campaign SINCE 2026-11-20 UNTIL 2026-11-26 ORDER BY day ASC LIMIT 5000');
+  const cols = ['day', 'referrer_source', 'referrer_name', 'utm_source', 'utm_medium', 'utm_campaign', 'sessions', 'sessions_with_cart_additions', 'sessions_that_reached_checkout', 'sessions_that_completed_checkout'];
+  const daOggetto = sessRow_(sessObj_(cols, { day: '2026-11-26', referrer_source: 'direct', referrer_name: null, utm_source: 'Klaviyo', utm_medium: 'email', utm_campaign: 'NL BF2 Ultime ore di vantaggio (26 nov)', sessions: '67', sessions_with_cart_additions: '10', sessions_that_reached_checkout: '6', sessions_that_completed_checkout: '3' }));
+  const daArray = sessRow_(sessObj_(cols, ['2026-11-26', 'direct', null, 'Klaviyo', 'email', 'NL BF2 Ultime ore di vantaggio (26 nov)', '67', '10', '6', '3']));
+  t('85 riga da oggetto (GraphQL Admin) e da array (stesso ordine delle colonne): stessa riga, null = vuoto, numeri interi',
+    JSON.stringify(daOggetto) === JSON.stringify(daArray) && daOggetto.referrer_name === '' && daOggetto.src === 'email' && daOggetto.sessions === 67 && daOggetto.completed_sessions === 3 && daOggetto.day === '2026-11-26', JSON.stringify(daOggetto));
+  t('85a giorno col tempo attaccato tagliato al giorno; numeri non validi o negativi = 0', sessRow_({ day: '2026-11-26T00:00:00+01:00', sessions: 'x', sessions_with_cart_additions: '-2' }).day === '2026-11-26'
+    && sessRow_({ day: '2026-11-26', sessions: 'x' }).sessions === 0 && sessRow_({ day: '2026-11-26', sessions_with_cart_additions: '-2' }).cart_sessions === 0);
+  const lunga = 'C'.repeat(100);
+  const fuse = sessMerge_([sessRow_({ day: '2026-11-26', referrer_source: 'direct', utm_source: 'Klaviyo', utm_medium: 'email', utm_campaign: lunga + 'A', sessions: '2', sessions_that_completed_checkout: '1' }),
+    sessRow_({ day: '2026-11-26', referrer_source: 'direct', utm_source: 'Klaviyo', utm_medium: 'email', utm_campaign: lunga + 'B', sessions: '3' }),
+    sessRow_({ day: '2026-11-25', referrer_source: 'direct', utm_source: 'Klaviyo', utm_medium: 'email', utm_campaign: lunga + 'A', sessions: '5' })]);
+  t('86 due campagne uguali nei primi 100 caratteri si sommano (una PK doppia farebbe fallire la sostituzione); giorni diversi restano separati',
+    fuse.length === 2 && fuse.find((r) => r.day === '2026-11-26')?.sessions === 5 && fuse.find((r) => r.day === '2026-11-26')?.completed_sessions === 1 && fuse.find((r) => r.day === '2026-11-25')?.sessions === 5, JSON.stringify(fuse.map((r) => [r.day, r.sessions])));
 }
 
 console.log(`\n${ok} ok, ${ko} KO`);

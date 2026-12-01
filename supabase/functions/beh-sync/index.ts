@@ -12,13 +12,21 @@
 // giorno dalla STESSA lettura insights (Graph v21.0, account di ads-sync, token Meta di app_config solo in header),
 // in beh_meta_outbound_daily con upsert su (date, ad_id). La sync delle ads non si tocca: la spesa resta sua.
 //
+// v4 (2026-12-01, migr 0217, richiesta di Dan del 27-11 "paragonare i canali fra traffico e ordini"): passo `sessioni`.
+// Visite del sito per giorno e combinazione di referrer e UTM da ShopifyQL (`shopifyqlQuery` su FROM sessions, scope
+// read_reports, provato col token il 27-11), con la classe del canale calcolata qui (PURE:beh-sessioni, stesse famiglie
+// di srcClass_). ShopifyQL puo' togliere una combinazione rileggendo, quindi niente upsert: i giorni della finestra si
+// sostituiscono in blocco con la RPC beh_sessioni_sostituisci, che fallisce se un giorno della finestra non ha righe.
+//
 // Azioni (POST JSON, sempre con `pin`, come le altre edge del cron):
 //   run      (cron 06:19 UTC) `step`: 'ordini' -> ordini CREATI negli ultimi 7 giorni di Roma (finestra mobile: un giro
 //            fallito si recupera il giorno dopo; gli ordini ancora ready=false si rileggono). A flag spento: skipped.
 //            (cron 06:13 UTC) `step`: 'meta' -> gli ultimi 7 giorni di Roma chiusi (fino a ieri).
+//            (cron 06:23 UTC) `step`: 'sessioni' -> gli ultimi 7 giorni di Roma chiusi (fino a ieri).
 //   backfill (a mano) `step`, `from`, `to` (YYYY-MM-DD, `to` escluso, al massimo 62 giorni): funziona anche a flag spento,
 //            di proposito, per riempire lo storico prima di accendere.
-//   diag     (a mano) prova la lettura (5 ordini recenti con app e attribuzione) e risponde versione API servita e flag.
+//   diag     (a mano) prova la lettura (5 ordini recenti con app e attribuzione) e risponde versione API servita e flag;
+//            con `step` 'meta' o 'sessioni' prova la lettura di ieri di quel passo, senza scrivere.
 //   health   (a mano) ultimi giri per passo, in sola lettura.
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 
@@ -27,7 +35,7 @@ const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: 
 const SHOP = 'amimi-10000';
 const API_VERSION = '2026-07';        // come loyalty-orders: ripinnare ogni trimestre
 const GQL = `https://${SHOP}.myshopify.com/admin/api/${API_VERSION}/graphql.json`;
-const STEPS = ['ordini', 'meta'];     // passi costruiti in questa versione
+const STEPS = ['ordini', 'meta', 'sessioni']; // passi costruiti in questa versione
 const FLAG_KEYS = ['beh_enabled', 'beh_steps'];
 const WINDOW_DAYS = 7;                // finestra mobile del giro normale
 const PAGE = 50;                      // ordini per pagina GraphQL (costo per nodo alto: app + due visite)
@@ -40,6 +48,9 @@ const META_MAX_PAGES = 25;            // pagine da 500 righe: oltre = errore dic
 // una sola lista di campi per diag e giro: un outbound_clicks tolto da una delle due non deve passare in silenzio
 const META_FIELDS = 'ad_id,campaign_id,inline_link_clicks,outbound_clicks,actions';
 const MAX_META_RIGHE = 5000;          // Regola 20c: 62 giorni x 80 annunci
+// Regola 20c per le visite: circa 16 combinazioni al giorno (967 righe su 61 giorni, 27-11); LIMIT della query e tetto
+// insieme: una risposta che arriva al LIMIT e' troncata, quindi errore e mai una sostituzione parziale
+const SESS_LIMIT = 5000;
 // tetto di ogni chiamata esterna: una connessione appesa chiude il giro in errore invece di lasciarlo 'running' fino
 // al limite della edge (Gate di verifica del 25-10)
 const FETCH_MS = 30000;
@@ -188,6 +199,67 @@ const metaRow_ = (r: Record<string, unknown>, syncedAt: string) => ({
 const metaUntil_ = (toExcl: string): string => new Date(Date.parse(toExcl + 'T00:00:00Z') - 86400000).toISOString().slice(0, 10);
 // ==== PURE:beh-meta END ====
 
+// ==== PURE:beh-sessioni BEGIN ====
+// Una riga di ShopifyQL (FROM sessions, GROUP BY day e le cinque dimensioni) diventa una riga di beh_shop_sessions_daily.
+// La classe e' della stessa famiglia di srcClass_ (beh_order_origin), ma letta dai campi di ShopifyQL: referrer_source di
+// Shopify (direct, search, social, email, unknown) e referrer_name, piu' il pagato dagli UTM, con le stesse regole e lo
+// stesso ordine (pagato, email, ricerca, social, diretto). Righe vere del 27-11: 'direct' + Klaviyo/email = email,
+// 'direct' + FacebookAds/cpm = paid_social, 'social' + ig/social = social, 'unknown' + drawnames = referral.
+const SESS_DIM = ['day', 'referrer_source', 'referrer_name', 'utm_source', 'utm_medium', 'utm_campaign'];
+const SESS_MET = ['sessions', 'sessions_with_cart_additions', 'sessions_that_reached_checkout', 'sessions_that_completed_checkout'];
+// date assolute di Roma (mai -7d o today, che dipendono dall'ora del giro); UNTIL e' incluso
+const sessQuery_ = (since: string, until: string, limit: number): string =>
+  `FROM sessions SHOW ${SESS_MET.join(', ')} GROUP BY ${SESS_DIM.join(', ')} SINCE ${since} UNTIL ${until} ORDER BY day ASC LIMIT ${limit}`;
+const low_ = (v: unknown): string => String(v ?? '').toLowerCase().trim();
+const sessNum_ = (v: unknown): number => { const n = Number(v); return Number.isFinite(n) && n > 0 ? Math.round(n) : 0; };
+// le righe arrivano come oggetti nome -> stringa (GraphQL Admin) o come array nell'ordine delle colonne: stessa riga
+const sessObj_ = (cols: string[], r: unknown): Record<string, unknown> => {
+  if (Array.isArray(r)) return Object.fromEntries(cols.map((c, i) => [c, r[i]]));
+  return (r && typeof r === 'object') ? r as Record<string, unknown> : {};
+};
+const sessClass_ = (r: Record<string, unknown>): string => {
+  const rs = low_(r.referrer_source), name = low_(r.referrer_name), src = low_(r.utm_source), med = low_(r.utm_medium);
+  const social = rs === 'social' || SOCIAL_WORD.test(src) || SOCIAL_WORD.test(name);
+  const search = rs === 'search' || SEARCH_WORD.test(src) || SEARCH_WORD.test(name);
+  if (PAID_MEDIUM.test(med) || src === 'facebookads') return search && !social ? 'paid_search' : 'paid_social';
+  if (med === 'email' || EMAIL_WORD.test(src) || rs === 'email') return 'email';
+  if (search) return 'search';
+  if (social || med === 'social') return 'social';
+  if (rs === 'direct' && !src) return 'direct';
+  if (rs === 'unknown' && name) return 'referral';
+  if (!rs && !src && !name) return 'direct';
+  return 'unknown';
+};
+const sessRow_ = (r: Record<string, unknown>) => ({
+  day: String(r.day ?? '').slice(0, 10),
+  referrer_source: cut_(r.referrer_source ?? '', 40),
+  referrer_name: cut_(r.referrer_name ?? '', 100),
+  utm_source: cut_(r.utm_source ?? '', 100),
+  utm_medium: cut_(r.utm_medium ?? '', 100),
+  utm_campaign: cut_(r.utm_campaign ?? '', 100),
+  src: sessClass_(r),
+  sessions: sessNum_(r.sessions),
+  cart_sessions: sessNum_(r.sessions_with_cart_additions),
+  checkout_sessions: sessNum_(r.sessions_that_reached_checkout),
+  completed_sessions: sessNum_(r.sessions_that_completed_checkout),
+});
+type SessRow = ReturnType<typeof sessRow_>;
+// righe che coincidono sulla PK dopo il taglio a 100 caratteri si sommano: una PK doppia farebbe fallire tutta la
+// sostituzione (stampo del dedup B6 di ads-sync, ma sommando, perche' qui sono due combinazioni vere)
+const sessMerge_ = (rows: SessRow[]): SessRow[] => {
+  const m = new Map<string, SessRow>();
+  for (const r of rows) {
+    const k = JSON.stringify([r.day, r.referrer_source, r.referrer_name, r.utm_source, r.utm_medium, r.utm_campaign]);
+    const c = m.get(k);
+    if (!c) { m.set(k, { ...r }); continue; }
+    c.sessions += r.sessions; c.cart_sessions += r.cart_sessions; c.checkout_sessions += r.checkout_sessions; c.completed_sessions += r.completed_sessions;
+  }
+  return [...m.values()];
+};
+// ==== PURE:beh-sessioni END ====
+
+const SESS_GQL = 'query($q: String!) { shopifyqlQuery(query: $q) { tableData { columns { name } rows } parseErrors } }';
+
 const VISIT = 'occurredAt source sourceType referrerUrl landingPage utmParameters { source medium campaign }';
 const ORDER_FIELDS = `id name createdAt test cancelledAt app { id }
   customerJourneySummary { ready momentsCount { count } firstVisit { ${VISIT} } lastVisit { ${VISIT} } }`;
@@ -294,6 +366,35 @@ Deno.serve(async (req) => {
     }
   }
 
+  // lettura ShopifyQL delle visite: colonne controllate, parseErrors = errore, una risposta al LIMIT = troncata
+  const leggiSessioni = async (since: string, until: string, limit: number) => {
+    const d = await gql(SESS_GQL, { q: sessQuery_(since, until, limit) });
+    const res = d?.shopifyqlQuery;
+    if (!res) throw new Error('risposta GraphQL senza shopifyqlQuery');
+    const pe = Array.isArray(res.parseErrors) ? res.parseErrors : [];
+    if (pe.length) throw new Error('ShopifyQL: ' + redact_(JSON.stringify(pe)).slice(0, 300));
+    const cols: string[] = (res.tableData?.columns ?? []).map((c: { name?: unknown }) => String(c?.name ?? ''));
+    const manca = [...SESS_DIM, ...SESS_MET].filter((c) => !cols.includes(c));
+    if (manca.length) throw new Error(`ShopifyQL: colonne mancanti ${manca.join(', ')}`);
+    const raw: unknown[] = Array.isArray(res.tableData?.rows) ? res.tableData.rows : [];
+    if (raw.length >= limit) throw new Error(`ShopifyQL: ${raw.length} righe, al LIMIT ${limit} della finestra ${since}..${until}: risposta troncata, restringere il backfill`);
+    return raw.map((r) => sessRow_(sessObj_(cols, r)));
+  };
+
+  if (action === 'diag' && step === 'sessioni') {
+    if (!token) return json({ ok: false, error: 'token Shopify mancante' });
+    try {
+      const ieri = romeDate_(1);
+      const righe = await leggiSessioni(ieri, ieri, 500);
+      const classi: Record<string, number> = {};
+      for (const r of righe) classi[r.src] = (classi[r.src] ?? 0) + r.sessions;
+      return json({ ok: true, giorno: ieri, righe: righe.length, visite: righe.reduce((a, r) => a + r.sessions, 0),
+        completate: righe.reduce((a, r) => a + r.completed_sessions, 0), classi, api_version_served: servedVersion || null, costo: costTot, flags: { enabled, steps: stepsOn } });
+    } catch (e) {
+      return json({ ok: false, api_version_served: servedVersion || null, error: redact_(e instanceof Error ? e.message : e) });
+    }
+  }
+
   if (action === 'diag') {
     if (!token) return json({ ok: false, error: 'token Shopify mancante' });
     // scope del token (stampo loyalty-orders): senza read_all_orders Shopify da' 0 ordini oltre i 60 giorni, senza errore
@@ -336,19 +437,19 @@ Deno.serve(async (req) => {
   if (!STEPS.includes(step)) return json({ error: `passo sconosciuto: ${step || '(vuoto)'}` }, 400);
   if (action === 'run' && !enabled) return json({ ok: true, skipped: 'disabled' });           // Regola 19: NO-OP
   if (action === 'run' && !stepsOn.includes(step)) return json({ ok: true, skipped: 'step_spento', step });
-  if (step === 'ordini' && !token) return fail('token', 'token Shopify mancante');
+  if ((step === 'ordini' || step === 'sessioni') && !token) return fail('token', 'token Shopify mancante');
   if (step === 'meta' && !metaToken) return fail('token', 'meta_token mancante in app_config');
 
-  // --- finestra: ordini = ultimi 7 giorni di Roma fino a domani escluso; meta = fino a oggi escluso (il giorno in
-  //     corso non e' chiuso); backfill = [from, to) ---
+  // --- finestra: ordini = ultimi 7 giorni di Roma fino a domani escluso; meta e sessioni = fino a oggi escluso (il
+  //     giorno in corso non e' chiuso); backfill = [from, to) ---
   let from = romeDate_(WINDOW_DAYS);
-  let to = step === 'meta' ? romeDate_(0) : romeDate_(-1);
+  let to = step === 'ordini' ? romeDate_(-1) : romeDate_(0);
   let cap = step === 'meta' ? MAX_META_RIGHE : MAX_ORDINI_RUN;
   if (action === 'backfill') {
     if (!isDay(body.from) || !isDay(body.to)) return json({ error: 'backfill: from e to obbligatori, YYYY-MM-DD' }, 400);
     from = String(body.from); to = String(body.to);
-    // meta: mai il giorno in corso (non e' chiuso, e a flag spento nessun giro lo rileggerebbe)
-    if (step === 'meta' && to > romeDate_(0)) to = romeDate_(0);
+    // meta e sessioni: mai il giorno in corso (non e' chiuso, e a flag spento nessun giro lo rileggerebbe)
+    if (step !== 'ordini' && to > romeDate_(0)) to = romeDate_(0);
     const span = (Date.parse(to + 'T00:00:00Z') - Date.parse(from + 'T00:00:00Z')) / 86400000;
     if (!(span > 0 && span <= MAX_BACKFILL_DAYS)) return json({ error: `backfill: da 1 a ${MAX_BACKFILL_DAYS} giorni, to escluso` }, 400);
     if (step === 'ordini') cap = MAX_ORDINI_BACKFILL;
@@ -405,6 +506,34 @@ Deno.serve(async (req) => {
       const msg = redact_(e instanceof Error ? e.message : e);
       await closeRun('error', { error: msg.slice(0, 500) });
       return fail('meta', msg, 502);
+    }
+  }
+
+  if (step === 'sessioni') {
+    try {
+      const until = metaUntil_(to);
+      const lette = await leggiSessioni(from, until, SESS_LIMIT);
+      const fuori = lette.filter((r) => !isDay(r.day) || r.day < from || r.day >= to).length;
+      const rows = sessMerge_(lette.filter((r) => isDay(r.day) && r.day >= from && r.day < to));
+      // sostituzione dei giorni [from, to) in una transazione; non si ritenta (scrive), e fallisce da sola se un giorno
+      // della finestra non ha righe
+      const { data: scritte, error: rpcErr } = await sb.rpc('beh_sessioni_sostituisci', { p_from: from, p_to: to, p_rows: rows });
+      const errs = rpcErr ? [rpcErr.message] : [];
+      const written = errs.length ? 0 : Number(scritte) || 0;
+      const tot = rows.reduce((a, r) => ({ s: a.s + r.sessions, z: a.z + r.completed_sessions }), { s: 0, z: 0 });
+      const status: 'ok' | 'warn' | 'error' = errs.length ? 'error' : fuori ? 'warn' : 'ok';
+      const chiuso = await closeRun(status, { rows_read: lette.length, rows_written: written, error: errs.length ? redact_(errs.join(' | ')).slice(0, 500) : null,
+        meta: { api_version_served: servedVersion || null, costo: costTot, visite: tot.s, completate: tot.z, fuori_finestra: fuori } });
+      const note = (errs.length ? ` | ERRORE sostituzione: ${errs[0]}` : '') + (fuori ? ` | ${fuori} righe fuori dalla finestra scartate` : '')
+        + (chiuso ? '' : ' | riga del giro non chiusa in beh_sync_runs');
+      await health(hkey(), `sessioni ${from}..${to}: righe ${lette.length}, scritte ${written}; visite ${tot.s}, completate ${tot.z}` + note,
+        errs.length, errs.length ? 'error' : (fuori || !chiuso ? 'warn' : 'ok'));
+      return json({ ok: !errs.length, step, action, from, to, righe: lette.length, scritte: written, visite: tot.s, completate: tot.z, costo: costTot,
+        avvisi: note || undefined, errori: errs.length ? errs.map(redact_) : undefined });
+    } catch (e) {
+      const msg = redact_(e instanceof Error ? e.message : e);
+      await closeRun('error', { error: msg.slice(0, 500), meta: { api_version_served: servedVersion || null, costo: costTot } });
+      return fail('sessioni', msg, 502);
     }
   }
 
