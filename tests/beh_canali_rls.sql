@@ -94,9 +94,11 @@ begin
   if (v_j -> 'visite' -> 'voci' -> 'paid_social' -> 0 ->> 'voce') is distinct from 'COLD' and v_n > 0 then
     raise exception 'KO D4: la prima voce delle visite paid_social e'' % (attesa COLD)', v_j -> 'visite' -> 'voci' -> 'paid_social' -> 0;
   end if;
-  -- ordini: stessi filtri della card "Da dove arrivano gli ordini", contati qui
+  -- ordini: stessi filtri della card "Da dove arrivano gli ordini", contati qui, nei soli giorni con visite (il giorno
+  -- vuoto v_da + 3 resta fuori)
   select count(*) into v_n from beh_order_origin o
-   where o.canale = 'online_store' and not o.is_test and not o.is_cancelled and o.ready and o.day between (v_j -> 'visite' ->> 'coperte_dal')::date and v_a and o.last_src = 'direct';
+   where o.canale = 'online_store' and not o.is_test and not o.is_cancelled and o.ready and o.day between (v_j -> 'visite' ->> 'coperte_dal')::date and v_a and o.last_src = 'direct'
+     and exists (select 1 from beh_shop_sessions_daily s where s.day = o.day);
   if coalesce((v_j -> 'visite' -> 'ordini_coperti' ->> 'direct')::int, 0) <> v_n then
     raise exception 'KO D5: ordini_coperti.direct % contro % contati qui', v_j -> 'visite' -> 'ordini_coperti' -> 'direct', v_n;
   end if;

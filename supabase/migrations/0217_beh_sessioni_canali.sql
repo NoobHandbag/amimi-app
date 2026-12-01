@@ -86,8 +86,9 @@ grant execute on function public.beh_sessioni_sostituisci(date, date, jsonb) to 
 
 -- RPC: visite per canale e dettaglio degli ordini per canale sul periodo [p_from, p_to] dato da beh_dashboard.
 -- Ordini = ordini del sito con attribuzione finita, non di prova e non cancellati (le stesse di "Da dove arrivano gli
--- ordini"). Il confronto con le visite conta gli ordini dei soli giorni coperti dalle visite (`ordini_coperti`), cosi' la
--- conversione non mette ordini di giorni senza visite lette sopra visite di meno giorni.
+-- ordini"). Il confronto con le visite conta gli ordini dei soli giorni che hanno visite lette (`ordini_coperti`), cosi'
+-- la conversione non mette ordini di giorni senza visite sopra visite di meno giorni. "Clienti al primo ordine" guarda
+-- tutto shopify_orders: un ordine precedente annullato fa contare la cliente come gia' vista (dichiarato nella pagina).
 create or replace function public.beh_canali(p_from date, p_to date) returns jsonb
 language plpgsql stable security definer set search_path to 'public' as $fn$
 declare
@@ -166,9 +167,13 @@ begin
                                         row_number() over (partition by src order by sum(sessions) desc, voce) as rn
                                    from vis group by src, voce) r
                           where r.rn <= 6 group by r.src) t),
-        -- ordini con l'ultima visita in ciascuna classe, nei soli giorni coperti dalle visite (per la conversione)
+        -- ordini con l'ultima visita in ciascuna classe, nei soli giorni che hanno visite lette (per la conversione: un
+        -- giorno senza visite non mette i suoi ordini sopra visite di meno giorni; Gate 2 del 01-12)
         'ordini_coperti', (select coalesce(jsonb_object_agg(c.last_src, c.n), '{}'::jsonb)
-                             from (select last_src, count(*) as n from o where v_vfrom is not null and o.day between v_vfrom and v_vto group by last_src) c)),
+                             from (select last_src, count(*) as n from o
+                                    where v_vfrom is not null and o.day between v_vfrom and v_vto
+                                      and exists (select 1 from beh_shop_sessions_daily s where s.day = o.day)
+                                    group by last_src) c)),
     'ordini', jsonb_build_object(
         'ultima', (select coalesce(jsonb_object_agg(c.src, c.dett), '{}'::jsonb) from (
             select x.last_src as src, jsonb_build_object(

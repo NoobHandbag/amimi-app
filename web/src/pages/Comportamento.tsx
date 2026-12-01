@@ -165,7 +165,7 @@ function DettaglioOrdini({ x, chi }: { x: BehDettaglioOrdini | undefined; chi: '
           <ul className="cmp-dlist">{x.landing.map((v) => <li key={v.voce}><span>{paginaNome(v.voce)}</span><strong>{num(v.n)}</strong></li>)}</ul>
         </>
       )}
-      <p className="note">{'Clienti al primo ordine = ordini il cui indirizzo email non aveva mai ordinato prima su Shopify (tutta la storia); gli ordini senza email non si contano.'}</p>
+      <p className="note">{'Clienti al primo ordine = ordini il cui indirizzo email non aveva mai ordinato prima su Shopify (tutta la storia, ordini annullati compresi); gli ordini senza email non si contano.'}</p>
     </>
   );
 }
@@ -228,7 +228,7 @@ function TrafficoCanali({ ca, errore }: { ca: BehCanali | null; errore: string }
       </table>
       <p className="note">{`Visite = sessioni del sito che Shopify registra, quindi solo di chi accetta i cookie. Ordini = ordini del sito la cui ultima visita viene da quel canale, negli stessi giorni. Conversione = ordini diviso visite. La percentuale piccola e' la quota sul totale: un canale con piu' quota di ordini che di visite converte meglio della media. ${senzaVisita ? `${num(senzaVisita)} ordini senza nessuna visita registrata non hanno un canale e restano fuori. ` : ''}Tocca un canale per il percorso delle sue visite (carrello, pagamento) e da dove arrivano.`}</p>
       {parziale && <p className="note">{`Visite lette dal ${fmtDay(v.coperte_dal)} al ${fmtDay(v.coperte_al)}: il confronto conta solo quei giorni.`}</p>}
-      {v.giorni_mancanti > 0 && <p className="note warn">{`${giorni(v.giorni_mancanti, 'giorno del periodo non ha', 'giorni del periodo non hanno')} visite lette (l'ultimo il ${fmtDay(v.ultimo_giorno_mancante)}): in quei giorni gli ordini ci sono e le visite no, quindi la conversione esce piu' alta del vero.`}</p>}
+      {v.giorni_mancanti > 0 && <p className="note warn">{`${giorni(v.giorni_mancanti, 'giorno del periodo non ha', 'giorni del periodo non hanno')} visite lette (l'ultimo il ${fmtDay(v.ultimo_giorno_mancante)}): i loro ordini restano fuori dal confronto, che conta solo i giorni con le visite.`}</p>}
       <p className="note">{'Le visite prendono il canale da Shopify (sito di provenienza e UTM), gli ordini dal percorso dell\'ordine: le regole sono le stesse, ma le due letture non coincidono sempre alla singola visita.'}</p>
       <p className="note">{`Fonte: ${ca.fonte}.`}</p>
     </>

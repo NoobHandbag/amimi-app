@@ -12,7 +12,7 @@
 // giorno dalla STESSA lettura insights (Graph v21.0, account di ads-sync, token Meta di app_config solo in header),
 // in beh_meta_outbound_daily con upsert su (date, ad_id). La sync delle ads non si tocca: la spesa resta sua.
 //
-// v3 (2026-12-01, migr 0217, richiesta di Dan del 27-11 "paragonare i canali fra traffico e ordini"): passo `sessioni`.
+// v4 (2026-12-01, migr 0217, richiesta di Dan del 27-11 "paragonare i canali fra traffico e ordini"): passo `sessioni`.
 // Visite del sito per giorno e combinazione di referrer e UTM da ShopifyQL (`shopifyqlQuery` su FROM sessions, scope
 // read_reports, provato col token il 27-11), con la classe del canale calcolata qui (PURE:beh-sessioni, stesse famiglie
 // di srcClass_). ShopifyQL puo' togliere una combinazione rileggendo, quindi niente upsert: i giorni della finestra si

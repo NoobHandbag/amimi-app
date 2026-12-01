@@ -227,7 +227,7 @@ const edgeViolations = (src) => {
   const f = noTs(src).replace(/\s+/g, ' ');
   const v = [];
   if (/\/rest\/v1/.test(f) || /\.functions ?\. ?invoke ?\(/.test(f)) v.push('REST o invoke diretti');
-  // v3 (01-12): rpc ammesse solo a funzioni beh_* col nome letterale, con l'error destrutturato e mai ritentate
+  // v4 (01-12): rpc ammesse solo a funzioni beh_* col nome letterale, con l'error destrutturato e mai ritentate
   // (beh_sessioni_sostituisci cancella e riscrive: una scrittura non si ritenta)
   const rpcTutte = [...f.matchAll(/\bsb ?\. ?rpc ?\(/g)].length;
   const rpcLit = [...f.matchAll(/\bsb ?\. ?rpc ?\( ?'(\w+)'/g)];
@@ -321,7 +321,7 @@ console.log('\n== Edge beh-sync: flag, accessi, scritture solo beh_*, token ==')
   t('28d. autoprova: togliere outbound_clicks dalla costante fa diventare rossa la guardia 28d', !campiMeta(SRC.replace("inline_link_clicks,outbound_clicks,actions", 'inline_link_clicks,actions')));
   t('28e outbound assente su tutte le righe con click = warn', /const senzaOutbound = tot\.link > 0 && !ins\.some\(\(r\) => Array\.isArray\(r\.outbound_clicks\)\);/.test(SRC)
     && /\(vuoto \|\| sErr \|\| senzaOutbound\) \? 'warn' : 'ok'/.test(SRC) && /vuoto \|\| sErr \|\| senzaOutbound \|\| !chiuso \? 'warn' : 'ok'/.test(SRC));
-  // v3 (01-12): la regola di meta vale anche per sessioni, cioe' per ogni passo che non e' ordini
+  // v4 (01-12): la regola di meta vale anche per sessioni, cioe' per ogni passo che non e' ordini
   t('28f finestra meta e sessioni: giro fino a ieri, backfill mai oltre oggi escluso', /let to = step === 'ordini' \? romeDate_\(-1\) : romeDate_\(0\);/.test(SRC) && /if \(step !== 'ordini' && to > romeDate_\(0\)\) to = romeDate_\(0\);/.test(SRC)
     && /const STEPS = \['ordini', 'meta', 'sessioni'\];/.test(SRC));
   t('28g token controllato per passo (meta non chiede il token Shopify, ordini e sessioni si\')', /if \(\(step === 'ordini' \|\| step === 'sessioni'\) && !token\) return fail\('token'/.test(SRC) && /if \(step === 'meta' && !metaToken\) return fail\('token'/.test(SRC));
@@ -463,7 +463,8 @@ console.log('\n== Migrazione 0217 (passo sessioni e RPC beh_canali) ==');
     && /o\.canale = 'online_store' and not o\.is_test and not o\.is_cancelled and o\.ready and o\.day between v_from and v_end/.test(M171));
   t('73b la conversione usa gli ordini dei soli giorni coperti dalle visite, e i giorni senza visite si contano',
     /v_vfrom := greatest\(p_from, v_dal\);/.test(rc) && /v_vto   := least\(p_to, v_al\);/.test(rc)
-    && /'ordini_coperti', \(select coalesce\(jsonb_object_agg\(c\.last_src, c\.n\), '\{\}'::jsonb\)\n\s+from \(select last_src, count\(\*\) as n from o where v_vfrom is not null and o\.day between v_vfrom and v_vto group by last_src\) c\)/.test(rc)
+    // Gate 2 del 01-12: solo i giorni che hanno visite lette (un giorno senza visite gonfiava la conversione)
+    && /'ordini_coperti', \(select coalesce\(jsonb_object_agg\(c\.last_src, c\.n\), '\{\}'::jsonb\)\n\s+from \(select last_src, count\(\*\) as n from o\n\s+where v_vfrom is not null and o\.day between v_vfrom and v_vto\n\s+and exists \(select 1 from beh_shop_sessions_daily s where s\.day = o\.day\)\n\s+group by last_src\) c\)/.test(rc)
     && /where not exists \(select 1 from beh_shop_sessions_daily s where s\.day = g\.d::date\);/.test(rc) && /'giorni_mancanti', coalesce\(v_buchi, 0\)/.test(rc));
   t('73c nuovo cliente dal primo ordine Shopify della stessa email (senza email = non si sa, mai "nuovo")',
     /select lower\(btrim\(p\.email\)\) as email_n, min\(p\.created_at_shop\) as primo/.test(rc) && /case when o\.email_n is null or o\.created_at_shop is null then null else o\.created_at_shop <= pr\.primo end as nuovo/.test(rc)
