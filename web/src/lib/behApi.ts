@@ -36,6 +36,32 @@ export type BehOn = {
 };
 export type BehDash = { state: 'off' } | BehOn;
 
+// RPC beh_canali (migr 0217): visite per canale (ShopifyQL) e dettaglio degli ordini del sito per canale, sullo stesso
+// periodo [from, to] che ha dato beh_dashboard. Chiavi delle classi come in fonti.ultima_visita (direct, search, ...).
+export type BehVoce = { voce: string; n: number };
+export type BehDettaglioOrdini = {
+  ordini: number; lordo: number;
+  // con_email = ordini con un'email in shopify_orders; nuovi = di questi, quelli che sono il primo ordine di quell'email
+  con_email: number; nuovi: number;
+  mediana_giorni: number | null;        // giorni di Roma dalla prima visita all'ordine (null senza prima visita)
+  voci: BehVoce[];                       // campagna, o sorgente UTM, o host del referrer; '' = nessun dettaglio
+  landing: BehVoce[];                    // pagina d'arrivo (path), 'checkout' = pagina di checkout
+};
+export type BehVisiteClasse = { sessioni: number; carrello: number; checkout: number; completate: number };
+export type BehCanaliOn = {
+  state: 'on'; from: string; to: string; fonte: string;
+  visite: {
+    passo_acceso: boolean; dal: string | null; al: string | null;
+    // giorni del periodo coperti dalle visite (null = nessuno); il confronto con gli ordini conta solo quei giorni
+    coperte_dal: string | null; coperte_al: string | null; giorni_mancanti: number; ultimo_giorno_mancante: string | null;
+    per_classe: Record<string, BehVisiteClasse>;
+    voci: Record<string, { voce: string; sessioni: number; completate: number }[]>;
+    ordini_coperti: Record<string, number>;   // ordini per ultima visita nei soli giorni coperti dalle visite
+  };
+  ordini: { ultima: Record<string, BehDettaglioOrdini>; prima: Record<string, BehDettaglioOrdini> };
+};
+export type BehCanali = { state: 'off' } | BehCanaliOn;
+
 /** Flag del modulo, col client anon: acceso solo con 'true' (spazi e maiuscole tollerati), come lo legge la RPC. */
 export async function fetchBehEnabled(): Promise<boolean> {
   const { data, error } = await supabase.from('v_beh_settings').select('key,value').eq('key', 'beh_enabled').maybeSingle();
@@ -47,4 +73,11 @@ export async function fetchBehDashboard(days: number): Promise<BehDash> {
   const { data, error } = await csClient.rpc('beh_dashboard', { p_days: days });
   if (error) throw new Error(error.code === '42501' ? `Sezione riservata agli account ${EMAIL_TEAM_TESTO}.` : error.message);
   return data as BehDash;
+}
+
+/** Visite e dettaglio per canale sul periodo gia' calcolato da beh_dashboard (stessi giorni nelle due risposte). */
+export async function fetchBehCanali(from: string, to: string): Promise<BehCanali> {
+  const { data, error } = await csClient.rpc('beh_canali', { p_from: from, p_to: to });
+  if (error) throw new Error(error.code === '42501' ? `Sezione riservata agli account ${EMAIL_TEAM_TESTO}.` : error.message);
+  return data as BehCanali;
 }
