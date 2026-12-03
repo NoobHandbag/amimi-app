@@ -27,6 +27,8 @@
 // v30 (2026-10-18, migr 0167, Villaggio fase 3): `fornitore_verifica` accetta `righe[].chiudi` ("non arriva piu'": chiude
 // il residuo di una riga aperta, change_log op order_close, `chiusa: true` in vil_verifiche.righe). Azione nuova
 // `order_update`: corregge quantita', costo, nota e consegna di una riga senza arrivi e non WIP, invece di cancella e rifai.
+//
+// v31 (2026-12-03): `sale_swap`, parte dei pezzi di una vendita era un altro prodotto: due aggiustamenti gemelli, dry_run default.
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 import { num, isoDate, todayRome, ymFromIso, tok, cnorm, VALID_CATEGORIE } from './lib.ts';
 
@@ -1037,6 +1039,83 @@ async function handle(req: Request): Promise<Response> {
     if (error) return json({ error: error.message }, 400);
     await logp(tbl, id, 'sale_correct', { from: before.codice, to: newCodice, cogs: np?.cogs ?? null, resolved });
     return json({ ok: true, from: before.codice, to: newCodice, resolved, shopify_stock_pending: true, ...(resolved ? {} : { warning: `Il codice ${newCodice} non e' a catalogo: vendita segnata da risolvere (Correggi vendita).` }) });
+  }
+
+  // v31 (2026-12-03, ordine #2245): sale_swap, una PARTE di una vendita era un altro prodotto ("2 red" battuti, uscite
+  // 1 red e 1 tortoiseshell). sale_correct sposta la riga intera; qui la riga resta com'e' (specchio di Shopify, i resi
+  // automatici la ritrovano per shopify_line_id) e la giacenza si corregge con due aggiustamenti gemelli: +q sul codice
+  // battuto, -q su quello uscito davvero. Il CE non cambia: se i due COGS sono diversi lo si dice nel warning.
+  // dry_run DEFAULT true; nel dry-run anche le correzioni gia' fatte sullo stesso ordine (un doppio invio si vede).
+  if (action === 'sale_swap') {
+    const oidRaw = String(payload.order_id ?? '').trim().replace(/^#/, '');
+    const da = cnorm(String(payload.da ?? '').trim());
+    const a = cnorm(String(payload.a ?? '').trim());
+    const q = num(payload.quantita, { integer: true, min: 1 });
+    if (!oidRaw || !da || !a) return json({ error: 'servono order_id, da (codice battuto) e a (codice uscito davvero)' }, 422);
+    if (da === a) return json({ error: 'da e a sono lo stesso codice' }, 422);
+    if (q == null) return json({ error: 'quantita deve essere un intero > 0' }, 422);
+    const dryRaw = payload.dry_run;
+    const dryRun = !(dryRaw === false || dryRaw === 'false');
+
+    const { data: shopRows, error: se } = await retryOnce(() => sb.from('shopify_line_items')
+      .select('id, order_id, codice, quantita, year, month').eq('order_id', '#' + oidRaw).eq('codice_norm', da));
+    if (se) return json({ error: `lettura vendita fallita (${se.message}): niente scritto, riprova` }, 502);
+    let righe = (shopRows ?? []).map((r) => ({ ...r, fonte: 'shopify' }));
+    if (!righe.length) {
+      const { data: qrRows, error: qe } = await retryOnce(() => sb.from('qromo_sales')
+        .select('id, order_id, codice, quantita, year, month').eq('order_id', oidRaw).eq('codice_norm', da));
+      if (qe) return json({ error: `lettura vendita fallita (${qe.message}): niente scritto, riprova` }, 502);
+      righe = (qrRows ?? []).map((r) => ({ ...r, fonte: 'qromo' }));
+    }
+    if (!righe.length) return json({ error: `Nell'ordine ${oidRaw} non c'e' una riga ${da}.` }, 404);
+    const venduti = righe.reduce((s, r) => s + (num(r.quantita, { integer: true, min: 0 }) ?? 0), 0);
+    if (q > venduti) return json({ error: `L'ordine ${oidRaw} ha ${venduti} pezzi di ${da}: non se ne possono spostare ${q}.` }, 422);
+    // tutti i pezzi di UNA riga: e' il caso di sale_correct (sposta anche il COGS). Con piu' righe dello stesso codice
+    // nello stesso ordine si resta qui: sale_correct ne sposterebbe una sola.
+    if (q === venduti && righe.length === 1)
+      return json({ error: `Sono tutti i pezzi della riga: usa sale_correct (Correggi vendita), che sposta la vendita intera su ${a}.`, usa: 'sale_correct', id: righe[0].id, source: righe[0].fonte }, 409);
+    if (!force && await closedMonth(righe[0].year, righe[0].month)) return closedErr(righe[0].year, righe[0].month);
+
+    const { data: prods, error: pe } = await retryOnce(() => sb.from('products').select('codice, codice_norm, cogs').in('codice_norm', [da, a]));
+    if (pe) return json({ error: `lettura prodotti fallita (${pe.message}): niente scritto, riprova` }, 502);
+    const pDa = (prods ?? []).find((p) => p.codice_norm === da);
+    const pA = (prods ?? []).find((p) => p.codice_norm === a);
+    if (!pDa || !pA) return json({ error: `Non a catalogo: ${[!pDa ? da : null, !pA ? a : null].filter(Boolean).join(', ')}.` }, 404);
+    const { data: inv, error: ie } = await retryOnce(() => sb.from('v_inventory').select('codice, giacenza_attuale').in('codice', [pDa.codice, pA.codice]));
+    if (ie) return json({ error: `lettura giacenze fallita (${ie.message}): niente scritto, riprova` }, 502);
+    const giac = (c: string) => Number((inv ?? []).find((r) => r.codice === c)?.giacenza_attuale ?? 0);
+    const marca = `ordine #${oidRaw}`;
+    const { data: prec, error: pre } = await retryOnce(() => sb.from('stock_adjustments')
+      .select('id, codice, qty_delta, data, chi').eq('motivo', `vendita corretta: ${marca}`));
+    if (pre) return json({ error: `lettura correzioni precedenti fallita (${pre.message}): niente scritto, riprova` }, 502);
+    const warning = Number(pDa.cogs) !== Number(pA.cogs)
+      ? `COGS diversi (${pDa.codice} ${pDa.cogs}, ${pA.codice} ${pA.cogs}): la giacenza torna, il COGS del CE resta quello di ${pDa.codice}.`
+      : null;
+    const anteprima = {
+      ordine: marca, fonte: righe[0].fonte, riga: { codice: pDa.codice, quantita: venduti },
+      movimenti: [
+        { codice: pDa.codice, qty_delta: q, giacenza_prima: giac(pDa.codice), giacenza_dopo: giac(pDa.codice) + q },
+        { codice: pA.codice, qty_delta: -q, giacenza_prima: giac(pA.codice), giacenza_dopo: giac(pA.codice) - q },
+      ],
+      gia_corretti: prec ?? [],
+      ...(warning ? { warning } : {}),
+    };
+    if (dryRun) return json({ ok: true, dry_run: true, ...anteprima });
+
+    const base = { motivo: `vendita corretta: ${marca}`, data: today, chi: chi || null, source: 'app' };
+    const { data: a1, error: e1 } = await sb.from('stock_adjustments').insert({ ...base, codice: pDa.codice, qty_delta: q }).select('id').single();
+    if (e1) return json({ error: `aggiustamento NON scritto (${e1.message}): niente cambiato, riprova` }, 502);
+    const { data: a2, error: e2 } = await sb.from('stock_adjustments').insert({ ...base, codice: pA.codice, qty_delta: -q }).select('id').single();
+    if (e2) {
+      const { error: undoErr } = await sb.from('stock_adjustments').delete().eq('id', a1.id);
+      if (undoErr) {
+        await logp('stock_adjustments', String(a1.id), 'sale_swap_failed', { ...anteprima, adj_error: e2.message, undo_error: undoErr.message });
+        return json({ error: `Scritto +${q} su ${pDa.codice} ma NON -${q} su ${pA.codice} (${e2.message}), e l'annullo e' fallito (${undoErr.message}): da sistemare a mano (stock_adjustments ${a1.id}).` }, 500);
+      }
+      return json({ error: `aggiustamento NON scritto (${e2.message}): niente cambiato, riprova` }, 502);
+    }
+    await logp('stock_adjustments', String(a1.id), 'sale_swap', { ...anteprima, adjustment_ids: [a1.id, a2.id] });
+    return json({ ok: true, dry_run: false, ...anteprima, adjustment_ids: [a1.id, a2.id], shopify_stock_pending: true });
   }
 
   // #5 (audit 09-07): annulla un reso e reverte l'aggiustamento del sostituto collegato (return_id).
