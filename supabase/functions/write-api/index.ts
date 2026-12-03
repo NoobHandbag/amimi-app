@@ -1070,10 +1070,6 @@ async function handle(req: Request): Promise<Response> {
     if (!righe.length) return json({ error: `Nell'ordine ${oidRaw} non c'e' una riga ${da}.` }, 404);
     const venduti = righe.reduce((s, r) => s + (num(r.quantita, { integer: true, min: 0 }) ?? 0), 0);
     if (q > venduti) return json({ error: `L'ordine ${oidRaw} ha ${venduti} pezzi di ${da}: non se ne possono spostare ${q}.` }, 422);
-    // tutti i pezzi di UNA riga: e' il caso di sale_correct (sposta anche il COGS). Con piu' righe dello stesso codice
-    // nello stesso ordine si resta qui: sale_correct ne sposterebbe una sola.
-    if (q === venduti && righe.length === 1)
-      return json({ error: `Sono tutti i pezzi della riga: usa sale_correct (Correggi vendita), che sposta la vendita intera su ${a}.`, usa: 'sale_correct', id: righe[0].id, source: righe[0].fonte }, 409);
     if (!force && await closedMonth(righe[0].year, righe[0].month)) return closedErr(righe[0].year, righe[0].month);
 
     const { data: prods, error: pe } = await retryOnce(() => sb.from('products').select('codice, codice_norm, cogs').in('codice_norm', [da, a]));
@@ -1081,6 +1077,11 @@ async function handle(req: Request): Promise<Response> {
     const pDa = (prods ?? []).find((p) => p.codice_norm === da);
     const pA = (prods ?? []).find((p) => p.codice_norm === a);
     if (!pDa || !pA) return json({ error: `Non a catalogo: ${[!pDa ? da : null, !pA ? a : null].filter(Boolean).join(', ')}.` }, 404);
+    // tutti i pezzi di UNA riga: e' il caso di sale_correct (sposta anche il COGS). Con piu' righe dello stesso codice
+    // nello stesso ordine si resta qui: sale_correct ne sposterebbe una sola. Dopo mesi chiusi e catalogo (Gate 2 03-12):
+    // l'anteprima della vendita intera non deve dire ok su un codice inesistente o su un mese congelato.
+    if (q === venduti && righe.length === 1)
+      return json({ error: `Sono tutti i pezzi della riga: usa sale_correct (Correggi vendita), che sposta la vendita intera su ${pA.codice}.`, usa: 'sale_correct', id: righe[0].id, source: righe[0].fonte }, 409);
     const { data: inv, error: ie } = await retryOnce(() => sb.from('v_inventory').select('codice, giacenza_attuale').in('codice', [pDa.codice, pA.codice]));
     if (ie) return json({ error: `lettura giacenze fallita (${ie.message}): niente scritto, riprova` }, 502);
     const giac = (c: string) => Number((inv ?? []).find((r) => r.codice === c)?.giacenza_attuale ?? 0);

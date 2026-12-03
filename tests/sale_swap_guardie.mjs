@@ -47,6 +47,8 @@ t('2 anteprima di default, annullo del primo aggiustamento, mesi chiusi, riga Sh
 t('3 due aggiustamenti gemelli: +q su da, -q su a, stesso motivo con il numero d\'ordine',
   /codice: pDa\.codice, qty_delta: q \}/.test(S) && /codice: pA\.codice, qty_delta: -q \}/.test(S) && /motivo: `vendita corretta: \$\{marca\}`/.test(S));
 t('4 tutti i pezzi di una sola riga -> 409 usa sale_correct', /if \(q === venduti && righe\.length === 1\)/.test(S) && /usa: 'sale_correct'/.test(S));
+t('4b il 409 arriva DOPO mesi chiusi e catalogo (Gate 2: niente anteprima ok su un codice inesistente)',
+  S.indexOf('await closedMonth(') > -1 && S.indexOf('if (!pDa || !pA)') > -1 && S.indexOf("usa: 'sale_correct'") > S.indexOf('if (!pDa || !pA)') && S.indexOf("usa: 'sale_correct'") > S.indexOf('await closedMonth('));
 t('5 l\'anteprima mostra le correzioni gia\' fatte sullo stesso ordine', /gia_corretti: prec \?\? \[\]/.test(S));
 t('6 COGS diversi -> warning, non silenzio', /Number\(pDa\.cogs\) !== Number\(pA\.cogs\)/.test(S));
 t('7 change_log sale_swap con gli id dei due aggiustamenti', /logp\('stock_adjustments', String\(a1\.id\), 'sale_swap'/.test(S));
