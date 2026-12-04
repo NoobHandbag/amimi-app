@@ -5,6 +5,8 @@
 // trasformavano un 504 PostgREST in "magazzino vuoto / niente da riordinare / CE vuoto", letto da Claude
 // come dato vero. Ora ogni lettura ritenta una volta e poi FALLISCE CHIUSA: tool result con isError.
 // v9 (2026-10-28, migr 0176): ads_summary su tutti i mesi della serie viva (ads-sync), con fonte e ultimo_giorno.
+// v10 (2026-12-03, ordine #2245): correct_sale, una vendita battuta col prodotto sbagliato (tutta o in parte) si corregge
+// dal telefono. Anteprima sempre per prima; si scrive solo con dry_run:false e conferma = pezzi visti nell'anteprima.
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 
 const SB_URL = Deno.env.get('SUPABASE_URL')!;
@@ -46,6 +48,8 @@ const TOOLS = [
     inputSchema: { type: 'object', properties: { codice: { type: 'string' }, contati: { type: 'number' }, nota: { type: 'string' } }, required: ['codice', 'contati'] } },
   { name: 'delete_rows', description: "Cancella VERAMENTE righe di tabella (write-api row_delete): whitelist tabelle, max 20 id, motivo obbligatorio, before-image in change_log prima della delete. Default dry_run:true (mostra le righe che verrebbero cancellate). Per eseguire: dry_run:false + conferma = il numero di righe visto nel dry-run.",
     inputSchema: { type: 'object', properties: { tabella: { type: 'string', enum: ['purchases', 'supplier_orders', 'gifts_offline', 'returns', 'stock_adjustments', 'qromo_sales', 'b2b_movements', 'expenses'] }, ids: { type: 'array', items: { type: 'string' } }, motivo: { type: 'string' }, dry_run: { type: 'boolean' }, conferma: { type: 'number', description: 'numero righe visto nel dry-run, obbligatorio con dry_run:false' }, force: { type: 'boolean', description: 'righe in mesi chiusi' } }, required: ['tabella', 'ids', 'motivo'] } },
+  { name: 'correct_sale', description: "Corregge una vendita (Shopify o Qromo) battuta col prodotto sbagliato. Esempio: ordine 2245 battuto '2 LEA_BAG_RED_PATENT', uscite 1 red e 1 tortoiseshell -> order_id '2245', da 'LEA_BAG_RED_PATENT', a 'LEA_BAG_TORTOISESHELL_PATENT', quantita 1. Se sono TUTTI i pezzi della riga sposta la vendita intera (con il suo COGS); se e' una parte corregge solo la giacenza (+quantita su 'da', -quantita su 'a'). L'ordine su Shopify non si tocca; la giacenza del sito si riallinea al giro dello stock. Default dry_run:true = anteprima (giacenze prima e dopo, correzioni gia' fatte sullo stesso ordine): mostrala all'utente. Per scrivere: dry_run:false + conferma = la quantita' vista nell'anteprima.",
+    inputSchema: { type: 'object', properties: { order_id: { type: 'string', description: "numero d'ordine, con o senza #" }, da: { type: 'string', description: 'CODICE battuto per sbaglio' }, a: { type: 'string', description: 'CODICE uscito davvero' }, quantita: { type: 'number', description: 'pezzi da spostare' }, dry_run: { type: 'boolean' }, conferma: { type: 'number', description: "la quantita' vista nell'anteprima, obbligatoria con dry_run:false" }, force: { type: 'boolean', description: 'vendita in un mese chiuso' } }, required: ['order_id', 'da', 'a', 'quantita'] } },
 ];
 
 async function writeApi(action: string, payload: Record<string, unknown>, chi: string, force = false) {
@@ -122,6 +126,25 @@ async function callTool(name: string, args: Record<string, unknown>) {
       if (!Number.isFinite(n) || Number(args.conferma) !== n)
         return { ...textResult(`Conferma mancante o sbagliata: il dry-run vede ${n} righe da cancellare (conferma ricevuta: ${args.conferma ?? 'nessuna'}). Rivedi il dry-run e, se e' quello che vuoi, ripeti con conferma:${n}.`), isError: true };
       return textResult(await writeApi('row_delete', { ...base, dry_run: false }, 'Claude-MCP', args.force === true));
+    }
+    case 'correct_sale': {
+      // Come delete_rows: l'anteprima gira SEMPRE per prima e si scrive solo con conferma = quantita' dell'anteprima.
+      // sale_swap risponde 409 usa:'sale_correct' quando sono tutti i pezzi della riga: allora si sposta la vendita intera.
+      const force = args.force === true;
+      const base = { order_id: args.order_id, da: args.da, a: args.a, quantita: args.quantita };
+      const dry = await writeApi('sale_swap', { ...base, dry_run: true }, 'Claude-MCP', force);
+      const intera = dry?.usa === 'sale_correct';
+      const anteprima = intera
+        ? { ok: true, dry_run: true, vendita_intera: true, ordine: String(args.order_id), da: args.da, a: args.a, quantita: args.quantita, effetto: `la riga passa tutta da ${args.da} a ${args.a} (vendita, COGS e giacenza)` }
+        : dry;
+      if (args.dry_run !== false) return dry?.ok || intera ? textResult(anteprima) : { ...textResult(dry), isError: true };
+      if (!dry?.ok && !intera) return { ...textResult(dry), isError: true };
+      if (Number(args.conferma) !== Number(args.quantita))
+        return { ...textResult(`Conferma mancante o sbagliata: l'anteprima sposta ${args.quantita} pezzi (conferma ricevuta: ${args.conferma ?? 'nessuna'}). Rivedi l'anteprima e, se e' giusta, ripeti con conferma:${args.quantita}.`), isError: true };
+      const r = intera
+        ? await writeApi('sale_correct', { source: dry.source, id: dry.id, new_codice: args.a }, 'Claude-MCP', force)
+        : await writeApi('sale_swap', { ...base, dry_run: false }, 'Claude-MCP', force);
+      return r?.ok ? textResult(r) : { ...textResult(r), isError: true };
     }
     default:
       return { ...textResult('Tool sconosciuto: ' + name), isError: true };
