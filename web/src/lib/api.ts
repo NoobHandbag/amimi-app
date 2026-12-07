@@ -1,8 +1,10 @@
 import { supabase } from './supabase';
+import { authHeaders } from './csClient';
 import { nowYear, leggiTutto } from './helpers';
 import type { Evento } from './villaggio/paillettes';
 
 const FN = (import.meta.env.VITE_SUPABASE_URL as string) + '/functions/v1/write-api';
+const SESSIONE_SCADUTA = "Sessione scaduta: chiudi e riapri l'app e rientra.";
 
 // fix i (31-07): identificativo di CONTESTO accanto a chi. Su iOS l'app installata in home e la
 // stessa app in Safari hanno localStorage SEPARATI (e quindi possono firmare chi diversi): un uuid
@@ -25,10 +27,11 @@ export type Supplier = { name: string; kind: string | null };
  *  force=true scavalca la protezione mesi chiusi (usarlo SOLO dopo conferma esplicita dell'utente). */
 export async function writeApi(action: string, payload: Record<string, unknown>, pin: string, chi: string, force = false) {
   let r: Response;
+  const auth = await authHeaders();
   try {
     r = await fetch(FN, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', ...auth },
       body: JSON.stringify({ action, payload, pin, chi, ...(force ? { force: true } : {}), ...(ctxId ? { ctx: ctxId } : {}) }),
     });
   } catch {
@@ -39,7 +42,8 @@ export async function writeApi(action: string, payload: Record<string, unknown>,
   }
   const j = await r.json().catch(() => ({}));
   if (!r.ok) {
-    const e = new Error(j.error || `Errore ${r.status}`) as Error & { closedMonth?: boolean; duplicato?: boolean };
+    // 401 dal 2026-12-07 = sessione scaduta o mancante (il PIN non sta piu' nel client)
+    const e = new Error(r.status === 401 ? SESSIONE_SCADUTA : (j.error || `Errore ${r.status}`)) as Error & { closedMonth?: boolean; duplicato?: boolean };
     if (j.closed_month) e.closedMonth = true;
     // fix a (31-07): il server segnala un possibile doppio arrivo; la UI chiede conferma e ritenta
     if (j.duplicato_possibile) e.duplicato = true;
@@ -182,7 +186,7 @@ export async function fetchCeTotale(): Promise<CeTot[]> {
 
 export async function syncShopify(pin: string) {
   const r = await fetch((import.meta.env.VITE_SUPABASE_URL as string) + '/functions/v1/shopify-sync', {
-    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pin }),
+    method: 'POST', headers: { 'content-type': 'application/json', ...(await authHeaders()) }, body: JSON.stringify({ pin }),
   });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || `Errore ${r.status}`);
@@ -275,7 +279,7 @@ export async function fetchAdsPeriodo(): Promise<AdsPeriodo[]> {
  *  la stessa azione del cron delle 06:07 UTC. Senza token in app_config risponde {ok:true, skipped:'no_token'}. */
 export async function pullAds(pin: string, chi: string) {
   const r = await fetch((import.meta.env.VITE_SUPABASE_URL as string) + '/functions/v1/ads-sync', {
-    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pin, chi, source: 'app' }),
+    method: 'POST', headers: { 'content-type': 'application/json', ...(await authHeaders()) }, body: JSON.stringify({ pin, chi, source: 'app' }),
   });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || `Errore ${r.status}`);
@@ -483,10 +487,10 @@ export async function fetchShopifyAlign(): Promise<ShopAlign[]> {
 }
 // 2026-09-14 (audit gate, B38): ogni non-2xx LANCIA. Prima il corpo dell'errore veniva restituito come
 // risposta e un sync_now fallito (502/503 fail-closed) diventava un toast verde "0 aggiornati".
-function fnCall(fn: string, body: Record<string, unknown>) {
+async function fnCall(fn: string, body: Record<string, unknown>) {
   return fetch((import.meta.env.VITE_SUPABASE_URL as string) + '/functions/v1/' + fn, {
-    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
-  }).then(async (r) => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'Errore ' + r.status); return j; });
+    method: 'POST', headers: { 'content-type': 'application/json', ...(await authHeaders()) }, body: JSON.stringify(body),
+  }).then(async (r) => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(r.status === 401 ? SESSIONE_SCADUTA : (j.error || 'Errore ' + r.status)); return j; });
 }
 export const syncShopifyStock = (pin: string) => fnCall('shopify-stock', { action: 'sync', pin });
 export const realignShopify = (codici: string[], pin: string, chi: string) => fnCall('shopify-stock', { action: 'realign', codici, pin, chi });

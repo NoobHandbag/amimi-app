@@ -96,6 +96,7 @@
 // Ogni lettura che decide COSA si scrive destruttura `error` e si ferma; nessuna scrittura viene ritentata.
 // Rollback: app_flags.lead_outreach_ai_enabled = false.
 import { createClient } from 'jsr:@supabase/supabase-js@2';
+import { pinServizioOk } from '../_shared/accesso.ts';
 
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
 const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { ...cors, 'Content-Type': 'application/json' } });
@@ -1409,8 +1410,13 @@ Deno.serve(async (req) => {
   const body = await req.json().catch(() => ({}));
   const action = String(body.action || '');
   if (!['draft', 'send', 'sblocca', 'diag', 'scarta', 'prova', 'rispondi', 'proponi_risposta', 'rifinisci', 'inbound_collega', 'inbound_crea', 'inbound_scarta', 'nuovo_negozio', 'cerca_inviate', 'aggancia', 'cron'].includes(action)) return json({ error: 'azione sconosciuta' }, 422);
-  // giro automatico: nessun JWT (lo chiama pg_cron), nessun dato di terzi in risposta, NO-OP a lead_enabled spento
-  if (action === 'cron') return await giroCron(createClient(url, svc));
+  // giro automatico: nessun JWT (lo chiama pg_cron), nessun dato di terzi in risposta, NO-OP a lead_enabled spento.
+  // Dal 2026-12-07 vuole il PIN di servizio che il cron manda (prima partiva per chiunque lo chiamasse).
+  if (action === 'cron') {
+    const sbc = createClient(url, svc);
+    if (!(await pinServizioOk(sbc, body.pin))) return json({ error: 'non autorizzato' }, 401);
+    return await giroCron(sbc);
+  }
 
   // 1) autorizzazione: utente reale @amimi.it (dati di terzi e invio a terzi)
   const authz = req.headers.get('Authorization') || '';

@@ -224,12 +224,11 @@ test('flag spento: #notifiche dice "Sezione non attiva"', async ({ page }) => {
   expect(r.errori).toEqual([]);
 });
 
-test('flag acceso senza sessione: la voce in Home apre la scheda e la scheda chiede il login del team', async ({ page }) => {
+// Dal 2026-12-07 tutta l'app sta dietro il login del team: senza sessione non si arriva nemmeno alla Home
+test('flag acceso senza sessione: tutta la app chiede il login del team, nessuna chiamata', async ({ page }) => {
   const r = await apri(page, '', { flag: 'true' });
-  await expect(voceHome(page)).toBeVisible();
-  await voceHome(page).click();
   await expect(page.locator('.cs-login')).toBeVisible();
-  await expect(page.locator('.cs-logo')).toContainText('notifiche');
+  await expect(voceHome(page)).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Entra' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Accedi con Google' })).toBeVisible();
   await expect(attiva(page)).toHaveCount(0);
@@ -475,15 +474,15 @@ test('messaggio amimi-apri dal service worker: cambia scheda con go(), un hash s
 // push-eventi (18-10): l'Assistenza e la Salute sono dove portano le notifiche degli eventi, ad app chiusa (link diretto
 // all'avvio in App.tsx) e ad app aperta (messaggio amimi-apri, tabDaHash)
 test('link diretto #assistenza apre l\'Assistenza', async ({ page }) => {
-  const r = await apri(page, '#assistenza', { flag: 'true' });
-  // senza sessione l'Assistenza chiede il suo login
-  await expect(page.locator('.cs-logo')).toContainText('assistenza');
+  const r = await apri(page, '#assistenza', { flag: 'true', sessione: true });
+  // con la sessione dell'app l'Assistenza chiede solo chi sei (l'identita' che firma)
+  await expect(page.locator('.cs-logo')).toContainText('Chi sei');
   await expect(page.locator('.hello h1')).toHaveCount(0);
   expect(r.errori).toEqual([]);
 });
 
 test('link diretto #salute apre la Salute', async ({ page }) => {
-  const r = await apri(page, '#salute', { flag: 'true' });
+  const r = await apri(page, '#salute', { flag: 'true', sessione: true });
   await expect(page.locator('h1')).toContainText('Salute');
   // la barra in alto c'e' anche mentre carica (tema A, 23-10): gli errori si contano a caricamento finito
   await expect(page.getByText('Carico salute e movimenti')).toHaveCount(0);

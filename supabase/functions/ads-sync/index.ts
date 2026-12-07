@@ -34,8 +34,9 @@
 //  acquisti "solo visti" (visualizzazione entro 1 giorno). Servono alla card mensile della pagina Ads (regola di Dan
 //  del 07-12: le ads si giudicano anche col ROAS dei soli click).
 import { createClient } from 'jsr:@supabase/supabase-js@2';
+import { utenteTeam } from '../_shared/accesso.ts';
 
-const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
+const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
 const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { ...cors, 'Content-Type': 'application/json' } });
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const norm = (s: string | null | undefined) => (s ? s.toUpperCase().replace(/\s+/g, '_') : '');
@@ -163,7 +164,9 @@ Deno.serve(async (req) => {
   // ---- auth: PIN + token Meta da app_config (come shopify-sync) ----
   const { data: cfg, error: cfgErr } = await retryOnce(() => sb.from('app_config').select('pin_hash, meta_token').eq('id', 1).single());
   if (cfgErr) return fail('app_config', cfgErr.message);
-  if (!cfg?.pin_hash || !body.pin || (await sha256hex(String(body.pin))) !== cfg.pin_hash) return json({ error: 'PIN errato' }, 401);
+  // 2026-12-07: PIN di servizio (cron, strumenti) oppure il login del team (la PWA, _shared/accesso.ts)
+  const pinOk = !!cfg?.pin_hash && !!body.pin && (await sha256hex(String(body.pin))) === cfg.pin_hash;
+  if (!pinOk && !(await utenteTeam(req))) return json({ error: 'PIN errato' }, 401);
   const token = (cfg.meta_token ?? '').trim();
   if (!token) {
     // no-op dichiarato: nessun token, nessun pull. NON e' un errore, non deve accendere il banner rosso.

@@ -66,8 +66,9 @@
 // tests/shopify_sync_guardie.mjs (166-178). Limiti (Gate 2 del 20-11): un reso automatico cancellato a mano torna al giro
 // dopo finche' il rimborso e' nella finestra dei 45 giorni; un `sale_correct` successivo sposta la vendita, non il reso.
 import { createClient } from 'jsr:@supabase/supabase-js@2';
+import { utenteTeam } from '../_shared/accesso.ts';
 
-const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
+const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
 const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { ...cors, 'Content-Type': 'application/json' } });
 // ==== PURE:sync-resolver BEGIN ====
 const norm = (s: string | null | undefined) => (s ? s.toUpperCase().replace(/\s+/g, '_') : '');
@@ -217,7 +218,9 @@ Deno.serve(async (req) => {
 
   const { data: cfg, error: cfgErr } = await retryOnce(() => sb.from('app_config').select('pin_hash, shopify_token').eq('id', 1).single());
   if (cfgErr) return fail('app_config', cfgErr.message);
-  if (!cfg?.pin_hash || !body.pin || (await sha256hex(String(body.pin))) !== cfg.pin_hash) return json({ error: 'PIN errato' }, 401);
+  // 2026-12-07: PIN di servizio (cron, strumenti) oppure il login del team (la PWA, _shared/accesso.ts)
+  const pinOk = !!cfg?.pin_hash && !!body.pin && (await sha256hex(String(body.pin))) === cfg.pin_hash;
+  if (!pinOk && !(await utenteTeam(req))) return json({ error: 'PIN errato' }, 401);
   const token = cfg.shopify_token;
   if (!token) return fail('token', 'token Shopify mancante');
   const SH = { 'X-Shopify-Access-Token': token };

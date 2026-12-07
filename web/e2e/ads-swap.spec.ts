@@ -42,7 +42,8 @@ const ASSENTE = (vista: string) => ({ code: 'PGRST205', details: null, hint: nul
 async function apri(page: Page, dati: { swap: Riga[] | '404'; periodo?: Riga[] | '404' }) {
   const errori: string[] = [];
   page.on('pageerror', (e) => errori.push(e.message));
-  await page.addInitScript(() => localStorage.setItem('amimi_chi', 'Ale'));
+  // dal 2026-12-07 l'app intera vuole la sessione del team (finta, come nelle altre spec)
+  await page.addInitScript((s) => { localStorage.setItem('amimi_chi', 'Ale'); localStorage.setItem('amimi-cs-auth', s); }, SESSIONE);
   await page.route(/fonts\.(googleapis|gstatic)\.com\//, (route) => route.fulfill({ status: 200, contentType: 'text/css', body: '' }));
   await page.route(/supabase\.co\//, async (route) => {
     const url = new URL(route.request().url());

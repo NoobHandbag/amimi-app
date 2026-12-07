@@ -1,4 +1,4 @@
-import { csClient } from './csClient';
+import { csClient, authHeaders } from './csClient';
 
 // Letture della sezione Assistenza (Fase 1, SOLA LETTURA). Tutto passa dal client con la sessione
 // utente: se non loggati, la RLS `authenticated` nega e le query tornano vuote/errore.
@@ -263,8 +263,8 @@ export async function csPollNow(): Promise<void> {
   try {
     await fetch(CS_SYNC_URL, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ pin: 'x', action: 'poll' }),
+      headers: { 'content-type': 'application/json', ...(await authHeaders()) },
+      body: JSON.stringify({ action: 'poll' }),
     });
   } catch { /* ignora */ }
 }

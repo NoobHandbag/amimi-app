@@ -11,14 +11,16 @@
  *     oppure chiamala in coda a SyncImportToDBQromo.
  *  3. Niente da ri-puntare su Qromo: il webhook resta com'è; il Foglio continua a funzionare.
  *
- * Sicurezza: write-api è PIN-gated (pin 'x', posture rilassata). Nessun segreto qui.
+ * Sicurezza: write-api vuole il PIN di servizio (Script Property SUPABASE_PIN, dal 2026-12-07). Nessun segreto qui.
  */
 var QROMO_FWD = {
   MASTER_ID: '1zYXsXuWZb-bBrh8K-4O9V44uqsuPF014gFfdmmC-xhg',
   TAB: 'DB_QROMO',
   WRITE_API: 'https://imszbjeyplaiovylhkgl.supabase.co/functions/v1/write-api',
   ANON: 'sb_publishable_DP66FFObEGagJknhGOz8xw_8KO8WIgD',
-  PIN: 'x',
+  // PIN di servizio di write-api: Script Property SUPABASE_PIN (dal 2026-12-07 il PIN pubblico 'x' non vale piu').
+  // Senza, l'inoltro non parte e il watermark resta fermo (le vendite arrivano comunque dal webhook Qromo).
+  PIN_PROP: 'SUPABASE_PIN',
   PROP_LAST_ROW: 'qromo_fwd_last_row' // watermark: ultima riga (1-based) già inoltrata
 };
 
@@ -57,6 +59,8 @@ function forwardQromoSalesToApp_() {
   if (idx.codice == null || idx.quantita == null) { Logger.log('header codice/quantita non mappati'); return; }
 
   var props = PropertiesService.getScriptProperties();
+  var pin = props.getProperty(QROMO_FWD.PIN_PROP);
+  if (!pin) { Logger.log('Script Property ' + QROMO_FWD.PIN_PROP + ' assente: inoltro saltato'); return; }
   var lastRow = Number(props.getProperty(QROMO_FWD.PROP_LAST_ROW) || 1); // 1 = solo header inoltrato
   var startRow = Math.max(lastRow, 1);
 
@@ -85,7 +89,7 @@ function forwardQromoSalesToApp_() {
       var res = UrlFetchApp.fetch(QROMO_FWD.WRITE_API, {
         method: 'post', contentType: 'application/json', muteHttpExceptions: true,
         headers: { apikey: QROMO_FWD.ANON, authorization: 'Bearer ' + QROMO_FWD.ANON },
-        payload: JSON.stringify({ action: 'qromo_sale', payload: payload, pin: QROMO_FWD.PIN, chi: 'qromo-forward' })
+        payload: JSON.stringify({ action: 'qromo_sale', payload: payload, pin: pin, chi: 'qromo-forward' })
       });
       var body = JSON.parse(res.getContentText() || '{}');
       if (res.getResponseCode() === 200 && body.skipped) skipped++;

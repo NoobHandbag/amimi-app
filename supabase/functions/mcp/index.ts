@@ -1,4 +1,5 @@
-// mcp — MCP server for the Amimì app (Streamable HTTP / JSON-RPC). Reads open; writes need app_flags.mcp_token.
+// mcp — MCP server for the Amimì app (Streamable HTTP / JSON-RPC). Dal 2026-12-07 ogni tool (letture comprese) vuole
+// app_flags.mcp_token; verso write-api e ask-data manda il PIN di servizio (app_flags.server_pin), non piu' 'x'.
 // NB 2026-07-31: file riallineato alla v4 LIVE (il repo era rimasto alla v3: fix 'cerca' in-query
 // del 06-07 assente) prima di aggiungere delete_rows. Da qui in poi il repo e' la fonte.
 // v7 (2026-09-14, audit gate B65): letture controllate. Prima `const { data } = await q` e `data ?? []`
@@ -52,8 +53,17 @@ const TOOLS = [
     inputSchema: { type: 'object', properties: { order_id: { type: 'string', description: "numero d'ordine, con o senza #" }, da: { type: 'string', description: 'CODICE battuto per sbaglio' }, a: { type: 'string', description: 'CODICE uscito davvero' }, quantita: { type: 'number', description: 'pezzi da spostare' }, dry_run: { type: 'boolean' }, conferma: { type: 'number', description: "la quantita' vista nell'anteprima, obbligatoria con dry_run:false" }, force: { type: 'boolean', description: 'vendita in un mese chiuso' } }, required: ['order_id', 'da', 'a', 'quantita'] } },
 ];
 
+// PIN di servizio per le edge chiamate da qui (2026-12-07). Lettura fallita o assente = errore, mai un PIN di ripiego.
+async function pinServizio(): Promise<string> {
+  const { data, error } = await retryOnce(() => sb.from('app_flags').select('value').eq('key', 'server_pin').maybeSingle());
+  if (error) throw new Error('lettura fallita, riprova: app_flags: ' + error.message);
+  const v = typeof data?.value === 'string' ? data.value : '';
+  if (!v) throw new Error('PIN di servizio non configurato (app_flags.server_pin)');
+  return v;
+}
+
 async function writeApi(action: string, payload: Record<string, unknown>, chi: string, force = false) {
-  const r = await fetch(`${SB_URL}/functions/v1/write-api`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action, payload, pin: 'x', chi, force }) });
+  const r = await fetch(`${SB_URL}/functions/v1/write-api`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action, payload, pin: await pinServizio(), chi, force }) });
   return r.json();
 }
 
@@ -107,7 +117,7 @@ async function callTool(name: string, args: Record<string, unknown>) {
       return textResult(data ?? []);
     }
     case 'ask_data': {
-      const r = await fetch(`${SB_URL}/functions/v1/ask-data`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ question: String(args.domanda || ''), pin: 'x' }) });
+      const r = await fetch(`${SB_URL}/functions/v1/ask-data`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ question: String(args.domanda || ''), pin: await pinServizio() }) });
       return textResult(await r.json());
     }
     case 'propose_expense':
@@ -160,7 +170,6 @@ Deno.serve(async (req) => {
     ? new Response(`event: message\ndata: ${JSON.stringify(b)}\n\n`, { headers: { ...cors, 'content-type': 'text/event-stream', 'cache-control': 'no-cache', 'mcp-session-id': 'amimi' } })
     : new Response(JSON.stringify(b), { headers: { ...cors, 'content-type': 'application/json', 'mcp-session-id': 'amimi' } });
 
-  const READ = new Set(['list_inventory', 'what_to_reorder', 'sku_availability', 'pnl_summary', 'ads_summary', 'ask_data']);
   // 2026-09-14 (audit gate): maybeSingle + error controllato. Token assente = non autenticato (come prima);
   // token NON LEGGIBILE = errore JSON-RPC, non "non autenticato" per finta.
   const { data: flag, error: flagErr } = await retryOnce(() => sb.from('app_flags').select('value').eq('key', 'mcp_token').maybeSingle());
@@ -176,11 +185,12 @@ Deno.serve(async (req) => {
     return respond(rpc(id, { protocolVersion: (params?.protocolVersion as string) || '2025-06-18', capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'amimi-app', version: '1.0.2' } }));
   if (typeof method === 'string' && method.startsWith('notifications/')) return new Response(null, { status: 202, headers: cors });
   if (method === 'ping') return respond(rpc(id, {}));
-  if (method === 'tools/list') return respond(rpc(id, { tools: authed ? TOOLS : TOOLS.filter((t) => READ.has(t.name)) }));
+  // 2026-12-07: senza token nessun tool, nemmeno le letture (prima le 6 letture erano aperte a chiunque).
+  if (method === 'tools/list') return respond(rpc(id, { tools: authed ? TOOLS : [] }));
   if (method === 'tools/call') {
     const name = String(params?.name || '');
+    if (!authed) return respond(rpc(id, { ...textResult('Richiede il token MCP nel connettore (Authorization: Bearer <mcp_token>).'), isError: true }));
     if (!TOOLS.some((t) => t.name === name)) return respond(rpcErr(id, -32602, 'Unknown tool: ' + name));
-    if (!READ.has(name) && !authed) return respond(rpc(id, { ...textResult('Scrittura: richiede il token MCP nel connettore (Authorization: Bearer <mcp_token>).'), isError: true }));
     try { return respond(rpc(id, await callTool(name, (params?.arguments as Record<string, unknown>) || {}))); }
     catch (e) { return respond(rpc(id, { ...textResult('Errore: ' + (e as Error).message), isError: true })); }
   }

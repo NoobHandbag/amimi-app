@@ -2,9 +2,11 @@
 // Run: node tests/features.mjs   (Node 24 strips TS types on import)
 import { readFileSync } from 'node:fs';
 import { suggestPrice, marginOf, genSeoTitle } from '../web/src/lib/helpers.ts';
+import { chiaveServizio } from '../scripts/chiave-servizio.mjs';
 
 const REST = 'https://imszbjeyplaiovylhkgl.supabase.co/rest/v1';
-const KEY = 'sb_publishable_DP66FFObEGagJknhGOz8xw_8KO8WIgD';
+// dal 2026-12-07 la chiave pubblica non legge piu' (migr 0228): chiave di servizio, mai stampata
+const KEY = await chiaveServizio();
 const H = { apikey: KEY, authorization: 'Bearer ' + KEY };
 const get = async (q) => (await fetch(REST + q, { headers: H })).json();
 let pass = 0, fail = 0; const fails = [];

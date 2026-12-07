@@ -140,11 +140,12 @@ test('flag acceso: la tessera c\'e\' solo per Ale (D4), non per Benny ne\' per G
   }
 });
 
-test('flag acceso senza sessione: la tessera apre la scheda e la scheda chiede il login del team', async ({ page }) => {
+// Dal 2026-12-07 tutta l'app sta dietro il login del team: senza sessione non c'e' la Home ne' la tessera
+test('flag acceso senza sessione: tutta la app chiede il login del team', async ({ page }) => {
   const r = await apri(page, '', { flag: 'true', chi: 'Ale' });
-  await tessera(page).first().click();
   await expect(page.getByRole('button', { name: 'Accedi con Google' })).toBeVisible();
   await expect(page.getByText(/Email \(@amimi\.it/)).toBeVisible();
+  await expect(tessera(page)).toHaveCount(0);
   expect(r.chiamate).toEqual([]);
 });
 
