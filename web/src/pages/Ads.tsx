@@ -107,11 +107,13 @@ const oggiRoma = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome
 const meseDi = (iso: string) => iso.slice(0, 7) + '-01';
 const meseNomeLungo = (iso: string) => new Date(iso.slice(0, 10) + 'T12:00:00').toLocaleDateString('it-IT', { month: 'long', year: 'numeric' });
 const giornoMese = (iso: string) => new Date(iso.slice(0, 10) + 'T12:00:00').toLocaleDateString('it-IT', { day: 'numeric', month: 'short' });
-// mesi selezionabili: da luglio 2026 (la spesa per annuncio parte dal 20-06) al mese in corso, il piu' recente prima
+// mesi selezionabili: da agosto 2026 (la spesa per annuncio parte dal 20-06, giugno e' a meta' e luglio non avrebbe un
+// mese prima intero) al mese in corso, il piu' recente prima; il primo del mese quello in corso non ha un giorno chiuso
 function mesiDisponibili(oggi: string): string[] {
   const out: string[] = [];
   let y = Number(oggi.slice(0, 4)), m = Number(oggi.slice(5, 7));
-  while (y > 2026 || (y === 2026 && m >= 7)) {
+  if (oggi.slice(8, 10) === '01') { m -= 1; if (m === 0) { m = 12; y -= 1; } }
+  while (y > 2026 || (y === 2026 && m >= 8)) {
     out.push(`${y}-${String(m).padStart(2, '0')}-01`);
     m -= 1; if (m === 0) { m = 12; y -= 1; }
   }
@@ -155,8 +157,9 @@ type RigaMese = { k: string; voce: string; cur: number | null; prev: number | nu
 function MeseCard() {
   const oggi = oggiRoma();
   const mesi = useMemo(() => mesiDisponibili(oggi), [oggi]);
-  // di norma l'ultimo mese chiuso; il primo del mese il mese in corso non ha ancora un giorno chiuso
-  const [mese, setMese] = useState<string>(() => mesi[1] ?? mesi[0] ?? meseDi(oggi));
+  // di norma l'ultimo mese chiuso (il primo del mese l'elenco parte gia' da li')
+  const inCorso = mesi[0] === meseDi(oggi);
+  const [mese, setMese] = useState<string>(() => (inCorso ? mesi[1] : mesi[0]) ?? mesi[0] ?? meseDi(oggi));
   const [d, setD] = useState<AdsMese | null>(null);
   const [err, setErr] = useState('');
 
@@ -171,7 +174,7 @@ function MeseCard() {
     <div className="ads-mese-scelta">
       <label htmlFor="ads-mese-sel">Mese</label>
       <select id="ads-mese-sel" value={mese} onChange={(e) => setMese(e.target.value)}>
-        {mesi.map((m, i) => <option key={m} value={m}>{meseNomeLungo(m)}{i === 0 ? ' (in corso)' : ''}</option>)}
+        {mesi.map((m, i) => <option key={m} value={m}>{meseNomeLungo(m)}{i === 0 && inCorso ? ' (in corso)' : ''}</option>)}
       </select>
     </div>
   );

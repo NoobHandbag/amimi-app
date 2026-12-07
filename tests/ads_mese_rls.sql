@@ -61,12 +61,13 @@ begin
   -- mese in corso contro gli stessi giorni del mese prima (dal giorno 2: il primo del mese non ha un giorno chiuso)
   if extract(day from v_oggi) >= 2 then
     v_j := public.ads_mese(v_oggi);
-    if (v_j ->> 'intero')::boolean or (v_j -> 'cur' ->> 'to')::date <> v_oggi - 1
-       or (v_j -> 'prev' ->> 'to')::date <> least(v_mese + ((v_oggi - 1) - date_trunc('month', v_oggi)::date), date_trunc('month', v_oggi)::date - 1) then
+    -- il periodo finisce a ieri, o all'ultimo giorno con la spesa Meta letta se e' prima (mattina presto, cron fermo)
+    if (v_j ->> 'intero')::boolean or (v_j -> 'cur' ->> 'to')::date <> least(v_oggi - 1, (select max(date) from meta_ads_creative_daily))
+       or (v_j -> 'prev' ->> 'to')::date <> least(v_mese + ((v_j -> 'cur' ->> 'to')::date - date_trunc('month', v_oggi)::date), date_trunc('month', v_oggi)::date - 1) then
       raise exception 'KO D8: mese in corso cur fino a %, prev fino a %', v_j -> 'cur' -> 'to', v_j -> 'prev' -> 'to';
     end if;
   end if;
-  foreach st in array array['2026-06-01', (date_trunc('month', v_oggi) + interval '1 month')::date::text] loop
+  foreach st in array array['2026-06-01', '2026-07-01', (date_trunc('month', v_oggi) + interval '1 month')::date::text] loop
     begin
       perform public.ads_mese(st::date);
       raise exception 'KO D9: nessun errore sul mese %', st;

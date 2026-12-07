@@ -230,7 +230,14 @@ console.log('\n== v1.6 (07-12, migr 0221): acquisti da click, mese contro mese p
     && /function parseActionsWin_\(arr: unknown, win: string\): Record<string, number> \{/.test(SRC));
   t('45 ogni riga del daily porta la parte da click di acquisti e valore',
     SRC.includes("const aClick = parseActionsWin_(r.actions, '7d_click');") && SRC.includes("const avClick = parseActionsWin_(r.action_values, '7d_click');")
-    && SRC.includes("purchases_click: aClick['purchases'] || 0, purchase_value_click: avClick['purchases'] || 0,"));
+    && SRC.includes("purchases_click: purchases > 0 && !finestreLette_(r.actions) ? null : aClick['purchases'] || 0,")
+    && SRC.includes("purchase_value_click: purchaseValue > 0 && !finestreLette_(r.action_values) ? null : avClick['purchases'] || 0,"));
+  // Gate 2 del 07-12: finestre non arrivate su una riga con acquisti = null (non letto), mai uno zero muto
+  const finestreLette_ = (arr) => Array.isArray(arr) && arr.some((it) => ACTION_MAP[String(it.action_type ?? '')] === 'purchases' && ('7d_click' in it || '1d_view' in it));
+  t('45b finestre assenti sugli acquisti = non lette; presenti anche solo come 1d_view = lette; la funzione del sorgente e\' questa',
+    !finestreLette_([{ action_type: 'purchase', value: '3' }, { action_type: 'landing_page_view', value: '9', '7d_click': '9' }])
+    && finestreLette_([{ action_type: 'omni_purchase', value: '2', '1d_view': '2' }]) && !finestreLette_(undefined)
+    && SRC.includes("  .some((it) => ACTION_MAP[String(it.action_type ?? '')] === 'purchases' && ('7d_click' in it || '1d_view' in it));"));
 
   const M221 = read('supabase/migrations/0221_ads_mese.sql');
   const mese = M221.slice(M221.indexOf('create or replace function public.ads_mese(p_mese date)'), M221.indexOf('grant execute on function public.ads_mese(date) to authenticated;'));
@@ -241,9 +248,11 @@ console.log('\n== v1.6 (07-12, migr 0221): acquisti da click, mese contro mese p
     && /security definer set search_path to 'public'/.test(mese));
   t('46a autoprova: senza il revoke di ads_mese_periodo la guardia 46 diventa rossa',
     !periodoOk(M221.replace('revoke all on function public.ads_mese_periodo(date, date) from public, anon, authenticated;', '')));
-  t('46b ads_mese: cancello email_del_team (42501) prima di ogni lettura, mese da luglio 2026, mai oggi',
+  t('46b ads_mese: cancello email_del_team (42501) prima di ogni lettura, mese da agosto 2026, mai oggi ne\' oltre la spesa letta',
     mese.indexOf('if not public.email_del_team(v_email) then') > 0 && mese.indexOf("using errcode = '42501'") < mese.indexOf('ads_mese_periodo(')
-    && /v_m < date '2026-07-01' or v_m > date_trunc\('month', v_today\)::date/.test(mese) && /v_to := least\(v_fine, v_today - 1\);/.test(mese));
+    && /v_m < date '2026-08-01' or v_m > date_trunc\('month', v_today\)::date/.test(mese)
+    // Gate 2 del 07-12: da agosto (giugno e' a meta') e mai oltre l'ultimo giorno con la spesa Meta letta
+    && /v_to := least\(v_fine, v_today - 1, coalesce\(v_meta_al, v_today - 1\)\);/.test(mese));
   t('46c mese intero contro mese intero, mese in corso contro gli stessi giorni del mese prima',
     /v_intero := v_to = v_fine;/.test(mese) && /v_pto := case when v_intero then v_m - 1 else least\(v_pfrom \+ \(v_to - v_m\), v_m - 1\) end;/.test(mese));
   t('46d fatturato dal CE (righe online di v_ce_drill_sales), ordini toccati con i filtri di Comportamento, righe senza click contate',

@@ -102,6 +102,10 @@ function parseActionsWin_(arr: unknown, win: string): Record<string, number> {
   }
   return out;
 }
+// Gate 2 del 07-12: una riga con acquisti ma senza nessun campo di finestra sulle azioni d'acquisto vuol dire finestre
+// non arrivate (parametro ignorato o cambiato in Meta): la parte da click e' "non letta" (null), mai uno zero muto
+const finestreLette_ = (arr: unknown): boolean => Array.isArray(arr) && (arr as Array<Record<string, unknown>>)
+  .some((it) => ACTION_MAP[String(it.action_type ?? '')] === 'purchases' && ('7d_click' in it || '1d_view' in it));
 // Finestre chieste a insights: il totale (`value`) resta quello dell'impostazione delle campagne, verificato il 07-12
 // sui mesi di ottobre e novembre (value = 7d_click + 1d_view per campagna, stessi acquisti salvati prima della v1.6)
 const ATTR_WINDOWS = encodeURIComponent(JSON.stringify(['7d_click', '1d_view']));
@@ -224,7 +228,8 @@ Deno.serve(async (req) => {
           add_to_cart: a['add_to_cart'] || 0, initiate_checkout: a['initiate_checkout'] || 0, add_payment_info: a['add_payment_info'] || 0,
           purchases, purchase_value: purchaseValue,
           // v1.6: null = riga letta prima della v1.6 (la RPC ads_mese la dichiara, mai come 0)
-          purchases_click: aClick['purchases'] || 0, purchase_value_click: avClick['purchases'] || 0,
+          purchases_click: purchases > 0 && !finestreLette_(r.actions) ? null : aClick['purchases'] || 0,
+          purchase_value_click: purchaseValue > 0 && !finestreLette_(r.action_values) ? null : avClick['purchases'] || 0,
           // v1.4: 'video_view' non e' in ACTION_MAP, parseActions_ lo tiene col suo nome. 0 sulle foto, null = riga pre-v1.4
           video_3s_views: a['video_view'] || 0, thruplays: thru['video_view'] || 0,
           cpa: purchases > 0 ? spend / purchases : null, roas: spend > 0 ? purchaseValue / spend : null,

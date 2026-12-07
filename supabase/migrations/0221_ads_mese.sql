@@ -77,18 +77,22 @@ declare
   v_pfrom  date;
   v_pto    date;
   v_intero boolean;
+  v_meta_al date;
 begin
   if not public.email_del_team(v_email) then
     raise exception 'ads_mese: riservato agli account del team' using errcode = '42501';
   end if;
   v_m := date_trunc('month', p_mese)::date;
-  -- la spesa per annuncio parte dal 20-06-2026: luglio e' il primo mese con un mese prima confrontabile
-  if p_mese is null or v_m < date '2026-07-01' or v_m > date_trunc('month', v_today)::date then
-    raise exception 'ads_mese: mese non valido (%): da luglio 2026 al mese in corso', p_mese using errcode = '22023';
+  -- la spesa per annuncio parte dal 20-06-2026: giugno e' a meta', quindi agosto e' il primo mese con un mese prima
+  -- intero da confrontare (Gate 2 del 07-12: luglio contro 11 giorni di giugno dava variazioni senza senso)
+  if p_mese is null or v_m < date '2026-08-01' or v_m > date_trunc('month', v_today)::date then
+    raise exception 'ads_mese: mese non valido (%): da agosto 2026 al mese in corso', p_mese using errcode = '22023';
   end if;
   v_fine := (v_m + interval '1 month')::date - 1;
-  -- mai oggi: le fonti arrivano a lotti giornalieri, il giorno in corso non e' chiuso
-  v_to := least(v_fine, v_today - 1);
+  -- mai oggi: le fonti arrivano a lotti giornalieri, il giorno in corso non e' chiuso. E mai oltre l'ultimo giorno con
+  -- la spesa Meta letta (Gate 2 del 07-12: prima delle 06:07 UTC ieri ha gia' ordini e fatturato ma non la spesa)
+  select max(date) into v_meta_al from meta_ads_creative_daily;
+  v_to := least(v_fine, v_today - 1, coalesce(v_meta_al, v_today - 1));
   if v_to < v_m then
     raise exception 'ads_mese: il mese % non ha ancora un giorno chiuso', v_m using errcode = '22023';
   end if;
@@ -98,7 +102,7 @@ begin
   v_pto := case when v_intero then v_m - 1 else least(v_pfrom + (v_to - v_m), v_m - 1) end;
   return jsonb_build_object(
     'state', 'on', 'mese', v_m, 'intero', v_intero, 'oggi', v_today,
-    'meta_dati_al', (select max(date) from meta_ads_creative_daily),
+    'meta_dati_al', v_meta_al,
     'ordini_dati_al', (select max(synced_at) from beh_order_origin),
     'cur', public.ads_mese_periodo(v_m, v_to),
     'prev', public.ads_mese_periodo(v_pfrom, v_pto));
