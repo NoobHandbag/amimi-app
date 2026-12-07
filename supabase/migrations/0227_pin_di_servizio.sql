@@ -6,9 +6,9 @@
 -- I cron lo leggono da app_flags a ogni giro: un cambio del PIN e' un update di app_flags piu' quello di pin_hash.
 begin;
 
--- i corpi delle richieste di pg_net (che da qui portano il PIN di servizio dei cron) e le risposte: solo postgres e le
--- funzioni definer (watchdog_status) li leggono; anon, authenticated e ask_ro li vedevano per il grant di default
-revoke select on net.http_request_queue, net._http_response from public, anon, authenticated, ask_ro;
+-- NB: la coda di pg_net (net.http_request_queue, che per qualche secondo porta il corpo dei cron col PIN) ha i diritti
+-- dati a PUBLIC da supabase_admin, che postgres non puo' togliere. PostgREST non espone lo schema net; l'unica via e' la
+-- SQL dell'assistente (ask_ro), che dal 2026-12-07 sta dietro il login del team o il PIN stesso: limite noto, solo team.
 
 do $$
 declare
@@ -40,10 +40,6 @@ do $$
 begin
   if (select pin_hash from public.app_config where id = 1) = encode(extensions.digest('x', 'sha256'), 'hex') then
     raise exception 'pin_hash ancora quello pubblico';
-  end if;
-  if has_table_privilege('ask_ro', 'net.http_request_queue', 'SELECT') or has_table_privilege('authenticated', 'net.http_request_queue', 'SELECT')
-     or has_table_privilege('anon', 'net.http_request_queue', 'SELECT') then
-    raise exception 'coda di pg_net ancora leggibile';
   end if;
   if has_table_privilege('anon', 'public.app_flags', 'SELECT') or has_table_privilege('authenticated', 'public.app_flags', 'SELECT')
      or has_table_privilege('ask_ro', 'public.app_flags', 'SELECT') then
