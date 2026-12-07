@@ -70,3 +70,67 @@ export const cnorm = (s: unknown): string => String(s ?? '').toUpperCase().repla
 // Le 8 categorie di spesa vive in expenses (contate a DB il 14-09). EVENTI e' una categoria vera (riga
 // nel CE). Una categoria fuori da questa lista sparisce da ogni riga del CE: si rifiuta all'ingresso.
 export const VALID_CATEGORIE = ['COGS', 'EVENTI', 'LOGISTICA', 'MARKETING', 'OPEX', 'PACKAGING', 'SALARI', 'TASSE'];
+
+// Modulo storico (v32, migr 0221): validazione delle righe dei due caricamenti, una riga alla volta. Restituisce la
+// riga pulita oppure il motivo del rifiuto. Il motivo NON ripete mai il valore ricevuto: in clienti_storico_load un
+// valore sbagliato puo' essere un'email in chiaro arrivata al posto dell'hash, e la risposta finisce nei log.
+// Gli stessi vincoli stanno nella tabella (0221): qui servono a rispondere 422 leggibile prima di scrivere.
+export const STORICO_HASH_RE = /^[0-9a-f]{64}$/;
+export const CE_STORICO_VOCI = [
+  'online_ordini', 'online_pezzi', 'online_lordo', 'online_netto',
+  'offline_pezzi', 'offline_lordo', 'offline_netto',
+  'b2b_pezzi', 'b2b_lordo', 'b2b_netto', 'omni_netto',
+  'cogs', 'packaging', 'commissioni', 'logistica_var', 'resi',
+  'salari', 'tasse', 'logistica_mag', 'opex', 'eventi', 'marketing',
+  'mc1', 'mc2', 'compenso_soci',
+];
+// ultimo giorno possibile di un ordine del vecchio store (redirect ad amimi.it il 23-02-2026; vincolo della tabella < 03-2026)
+export const STORICO_ULTIMO_GIORNO = '2026-02-28';
+
+export type ClienteStorico = {
+  email_hash: string; primo_ordine: string; secondo_ordine: string | null; ultimo_ordine: string;
+  n_ordini: number; n_ordini_validi: number; lordo: number;
+};
+export function validaClienteStorico(r: unknown): { riga: ClienteStorico } | { motivo: string } {
+  if (!r || typeof r !== 'object' || Array.isArray(r)) return { motivo: 'riga non e\' un oggetto' };
+  const o = r as Record<string, unknown>;
+  const h = typeof o.email_hash === 'string' ? o.email_hash : '';
+  if (!STORICO_HASH_RE.test(h)) return { motivo: 'email_hash non e\' uno sha256 esadecimale minuscolo (64 caratteri)' };
+  const primo = isoDate(o.primo_ordine), ultimo = isoDate(o.ultimo_ordine);
+  if (!primo) return { motivo: 'primo_ordine non e\' una data YYYY-MM-DD' };
+  if (!ultimo) return { motivo: 'ultimo_ordine non e\' una data YYYY-MM-DD' };
+  if (ultimo < primo) return { motivo: 'ultimo_ordine prima di primo_ordine' };
+  if (ultimo > STORICO_ULTIMO_GIORNO) return { motivo: `ultimo_ordine dopo il ${STORICO_ULTIMO_GIORNO}: non e' del vecchio store` };
+  const n = num(o.n_ordini, { integer: true, min: 1 });
+  if (n == null) return { motivo: 'n_ordini deve essere un intero >= 1' };
+  const nv = num(o.n_ordini_validi, { integer: true, min: 0, max: n });
+  if (nv == null) return { motivo: 'n_ordini_validi deve essere un intero fra 0 e n_ordini' };
+  const lordo = num(o.lordo, { min: 0 });
+  if (lordo == null) return { motivo: 'lordo deve essere un numero >= 0' };
+  if (nv === 0 && lordo !== 0) return { motivo: 'lordo diverso da 0 senza ordini validi' };
+  let secondo: string | null = null;
+  if (n >= 2) {
+    secondo = isoDate(o.secondo_ordine);
+    if (!secondo) return { motivo: 'secondo_ordine obbligatorio (YYYY-MM-DD) con 2 o piu\' ordini' };
+    if (secondo < primo || secondo > ultimo) return { motivo: 'secondo_ordine fuori da primo_ordine .. ultimo_ordine' };
+  } else if (o.secondo_ordine != null && o.secondo_ordine !== '') {
+    return { motivo: 'secondo_ordine presente con un solo ordine' };
+  }
+  return { riga: { email_hash: h, primo_ordine: primo, secondo_ordine: secondo, ultimo_ordine: ultimo, n_ordini: n, n_ordini_validi: nv, lordo: Math.round(lordo * 100) / 100 } };
+}
+
+export type CeStorico = { year: number; month: number; voce: string; importo: number };
+export function validaCeStorico(r: unknown): { riga: CeStorico } | { motivo: string } {
+  if (!r || typeof r !== 'object' || Array.isArray(r)) return { motivo: 'riga non e\' un oggetto' };
+  const o = r as Record<string, unknown>;
+  const y = num(o.year, { integer: true, min: 2024, max: 2025 });
+  if (y == null) return { motivo: 'year deve essere 2024 o 2025 (dal 2026 il CE e\' vivo nell\'app)' };
+  const m = num(o.month, { integer: true, min: 1, max: 12 });
+  if (m == null) return { motivo: 'month deve essere un intero 1-12' };
+  const voce = typeof o.voce === 'string' ? o.voce.trim() : '';
+  if (!CE_STORICO_VOCI.includes(voce)) return { motivo: `voce non ammessa: ${voce.slice(0, 40)} (ammesse: ${CE_STORICO_VOCI.join(', ')})` };
+  const imp = num(o.importo);
+  if (imp == null) return { motivo: 'importo non e\' un numero (punto decimale, niente virgola)' };
+  if (Math.abs(imp) >= 1e12) return { motivo: 'importo fuori scala' };
+  return { riga: { year: y, month: m, voce, importo: Math.round(imp * 100) / 100 } };
+}
