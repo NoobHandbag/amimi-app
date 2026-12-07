@@ -578,4 +578,5 @@ Decisione del proprietario del 07-12: tutta la PWA sta dietro il login del team,
 - **0227**: PIN di servizio casuale in `app_flags.server_pin` (mai nel repo), `app_config.pin_hash` e' il suo sha256; i comandi dei cron lo leggono da `app_flags` a ogni giro. Ruotarlo = aggiornare i due valori insieme.
 - **0228**: anon perde SELECT su tutto `public`, l'uso delle sequenze, l'EXECUTE delle funzioni SECURITY DEFINER (tranne `watchdog_status` e `uptime_stato`) e i privilegi di default su tabelle, sequenze e funzioni nuove. Le definer che la PWA chiama restano ad authenticated, tutte a service_role.
 - Lettori automatici: backup e invarianti CI leggono con la chiave di servizio (`scripts/chiave-servizio.mjs`), il monitor uptime chiama `uptime_stato()`.
+- **In produzione dal 2026-12-07**: 0226 `20261207195808`, 0227 `20261207200949`, 0228 `20261207201150`. Dopo la 0228 la chiave pubblica riceve 401 su ogni tabella e vista; backup (27 tabelle) e uptime verdi.
 
