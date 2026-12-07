@@ -58,7 +58,7 @@ export function pianoArrivo(modo: ModoArrivo, valore: string, giaArrivati: numbe
 
 // 2026-12-07 (Regola Ferrea 20 b): senza range PostgREST restituisce al massimo 1.000 righe SENZA errore. v_clienti_rfm
 // ne aveva 1.217 e la pagina Clienti, i segmenti e l'export per Klaviyo si fermavano a 1.000; v_margine_ordine del 2026
-// ne aveva 1.314 e Margini perdeva gli ordini di febbraio e marzo. `pagina(from, to)` costruisce la lettura con
+// ne aveva 1.314 e Margini perdeva i 314 piu' vecchi (febbraio-maggio interi e 53 di giugno). `pagina(from, to)` costruisce la lettura con
 // `.range(from, to)` e un ordine STABILE la cui ultima colonna e' la chiave unica che `chiave` restituisce.
 // Ci si ferma solo su una pagina VUOTA e l'offset avanza delle righe ricevute: un db-max-rows piu' basso di `dim`
 // renderebbe corta anche una pagina di mezzo, e fermarsi li' rifarebbe il taglio in silenzio. Una riga che scivola alla
