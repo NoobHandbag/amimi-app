@@ -1,4 +1,4 @@
--- tests/ads_mese_rls.sql: prova VIVA della migr 0221 (card "Il mese contro il mese prima" della pagina Ads), da lanciare
+-- tests/ads_mese_rls.sql: prova VIVA della migr 0223 (card "Il mese contro il mese prima" della pagina Ads), da lanciare
 -- DOPO l'apply. Stampo di tests/beh_canali_rls.sql: un unico blocco DO che alla fine alza SEMPRE un'eccezione, quindi
 -- righe di prova e cambi di ruolo tornano indietro.
 --   esito buono: ERROR P0001 'TEST_OK: ... (rollback voluto)'; qualunque altro errore = KO, col motivo.
@@ -22,7 +22,7 @@ begin
   v_mese := (date_trunc('month', v_oggi) - interval '1 month')::date;   -- l'ultimo mese chiuso
   v_prima := (v_mese - interval '1 month')::date;
   perform set_config('role', 'authenticated', true);
-  perform set_config('request.jwt.claims', json_build_object('sub', gen_random_uuid(), 'role', 'authenticated', 'email', 'prova.0221@telaioconsulting.com')::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', gen_random_uuid(), 'role', 'authenticated', 'email', 'prova.0223@telaioconsulting.com')::text, true);
   v_j := public.ads_mese(v_mese + 10);
   reset role;
   if v_j ->> 'state' <> 'on' or (v_j ->> 'intero')::boolean is distinct from true

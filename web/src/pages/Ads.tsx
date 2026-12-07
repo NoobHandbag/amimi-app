@@ -12,7 +12,7 @@ import '../styles/screens/ads.css';
 // COLD e SUPER HOT; le altre sono obsolete), con gli ASSET visibili (le foto da image_url, i video dal frame_url
 // risolto lato server, fallback al thumbnail 64px), la fatica sulla frequency VERA a 7 giorni, e per ogni ad i MODELLI che pubblicizza con quante borse
 // sono LIVE. Legge solo le viste v_ads_* (anon). "Pull ora" (dalla cornice 3 l'azione tonda nella barra) invoca l'edge ads-sync. Soglie CPA dalla prior art.
-// Dal 07-12 (migr 0221, decisione di Dan): la pagina sta dietro il login del team (stesso login di Comportamento e
+// Dal 07-12 (migr 0223, decisione di Dan): la pagina sta dietro il login del team (stesso login di Comportamento e
 // Premia) e si apre con la card "Il mese contro il mese prima" (RPC ads_mese), la regola mensile per giudicare le ads.
 
 const eur = (n: number) => new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }).format(n || 0);
@@ -100,7 +100,7 @@ function AdCardView({ r, modelli }: { r: Row; modelli: { modello: string; prodot
   );
 }
 
-// ---------------------------------------------------------------- il mese contro il mese prima (migr 0221)
+// ---------------------------------------------------------------- il mese contro il mese prima (migr 0223)
 const fmt2 = (n: number) => n.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const fmt1 = (n: number) => n.toLocaleString('it-IT', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const oggiRoma = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome' }).format(new Date());

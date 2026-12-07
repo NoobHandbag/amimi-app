@@ -189,7 +189,7 @@ test("14 contro 14: CPA senza acquisti '0 acq.' sul limite inferiore, frecce col
 });
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Pagina Ads (#ads) dal 07-12 (migr 0221, decisione di Dan): dietro il login del team e con la card "Il mese contro il
+// Pagina Ads (#ads) dal 07-12 (migr 0223, decisione di Dan): dietro il login del team e con la card "Il mese contro il
 // mese prima" (RPC ads_mese). Stesse garanzie della parte sopra: ogni richiesta a *.supabase.co e' intercettata, le viste
 // v_ads_* rispondono [] e la RPC risponde coi numeri veri di novembre e ottobre 2026 (cur e prev), qualunque mese chieda.
 const SESSIONE = JSON.stringify({

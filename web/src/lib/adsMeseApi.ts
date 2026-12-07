@@ -1,6 +1,6 @@
 import { csClient, EMAIL_TEAM_TESTO } from './csClient';
 
-// Card "Il mese contro il mese prima" della pagina Ads (migr 0221, regola di Dan del 07-12): una RPC col login del team,
+// Card "Il mese contro il mese prima" della pagina Ads (migr 0223, regola di Dan del 07-12): una RPC col login del team,
 // ads_mese(p_mese), che rifiuta chi non e' del team (42501) e restituisce solo aggregati del mese e del mese prima.
 
 export type AdsMeseCampagna = {

@@ -90,7 +90,7 @@
 .scr-ads tr.cur td.l { color: var(--interactive); font-weight: 600; }
 .scr-ads tr.cur td.l .muted { display: block; color: inherit; font-size: 11.5px; font-weight: 500; }
 
-/* ---- il mese contro il mese prima (07-12, migr 0221): scelta del mese, tabella a quattro colonne che sta intera a
+/* ---- il mese contro il mese prima (07-12, migr 0223): scelta del mese, tabella a quattro colonne che sta intera a
    390 px (numeri a destra, il mese prima e il dettaglio piccoli sotto), righe "per confronto" in grigio ---- */
 .scr-ads .ads-mese-scelta { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: 13.5px; }
 .scr-ads .ads-mese-scelta select { font: inherit; padding: 5px 8px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); color: var(--ink); }

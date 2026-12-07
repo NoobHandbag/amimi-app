@@ -2709,11 +2709,11 @@ COMMENT ON COLUMN "public"."meta_ads_creative_daily"."thruplays" IS 'ThruPlay (v
 
 
 
-COMMENT ON COLUMN "public"."meta_ads_creative_daily"."purchases_click" IS 'Acquisti attribuiti a un click entro 7 giorni (finestra 7d_click); il resto di purchases e'' "solo visto" (1 giorno). Null = riga letta prima di ads-sync v1.6 (migr 0221).';
+COMMENT ON COLUMN "public"."meta_ads_creative_daily"."purchases_click" IS 'Acquisti attribuiti a un click entro 7 giorni (finestra 7d_click); il resto di purchases e'' "solo visto" (1 giorno). Null = riga letta prima di ads-sync v1.6 (migr 0223).';
 
 
 
-COMMENT ON COLUMN "public"."meta_ads_creative_daily"."purchase_value_click" IS 'Valore degli acquisti da click entro 7 giorni (action_values, finestra 7d_click). Null = riga letta prima di ads-sync v1.6 (migr 0221).';
+COMMENT ON COLUMN "public"."meta_ads_creative_daily"."purchase_value_click" IS 'Valore degli acquisti da click entro 7 giorni (action_values, finestra 7d_click). Null = riga letta prima di ads-sync v1.6 (migr 0223).';
 
 
 

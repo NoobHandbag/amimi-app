@@ -1,4 +1,4 @@
--- 0221_ads_mese.sql (2026-12-07): card "Il mese contro il mese prima" della pagina Ads, dietro il login del team.
+-- 0223_ads_mese.sql (2026-12-07): card "Il mese contro il mese prima" della pagina Ads, dietro il login del team.
 -- Regola di Dan del 07-12 (CONOSCENZA sez. 5): le ads Meta si giudicano ogni mese, contro il mese prima, con MER
 -- (fatturato online del CE diviso spesa Meta), spesa sul fatturato, ROAS di Meta contando solo i click e ROAS degli
 -- ordini Shopify toccati dalle ads. Il ROAS "dichiarato" di Meta resta, accanto, con la quota di acquisti solo visti.
@@ -21,8 +21,8 @@ begin;
 
 alter table meta_ads_creative_daily add column if not exists purchases_click numeric;
 alter table meta_ads_creative_daily add column if not exists purchase_value_click numeric;
-comment on column meta_ads_creative_daily.purchases_click is 'Acquisti attribuiti a un click entro 7 giorni (finestra 7d_click); il resto di purchases e'' "solo visto" (1 giorno). Null = riga letta prima di ads-sync v1.6 (migr 0221).';
-comment on column meta_ads_creative_daily.purchase_value_click is 'Valore degli acquisti da click entro 7 giorni (action_values, finestra 7d_click). Null = riga letta prima di ads-sync v1.6 (migr 0221).';
+comment on column meta_ads_creative_daily.purchases_click is 'Acquisti attribuiti a un click entro 7 giorni (finestra 7d_click); il resto di purchases e'' "solo visto" (1 giorno). Null = riga letta prima di ads-sync v1.6 (migr 0223).';
+comment on column meta_ads_creative_daily.purchase_value_click is 'Valore degli acquisti da click entro 7 giorni (action_values, finestra 7d_click). Null = riga letta prima di ads-sync v1.6 (migr 0223).';
 
 create or replace function public.ads_mese_periodo(p_from date, p_to date) returns jsonb
 language sql stable security definer set search_path to 'public' as $fn$
@@ -116,18 +116,18 @@ declare
 begin
   if not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'meta_ads_creative_daily' and column_name = 'purchases_click')
      or not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'meta_ads_creative_daily' and column_name = 'purchase_value_click') then
-    raise exception '0221: colonne purchases_click / purchase_value_click mancanti';
+    raise exception '0223: colonne purchases_click / purchase_value_click mancanti';
   end if;
   foreach r in array array['anon', 'authenticated'] loop
     if has_function_privilege(r, 'public.ads_mese_periodo(date, date)', 'execute') then
-      raise exception '0221: % puo'' eseguire ads_mese_periodo (salta il cancello del team)', r;
+      raise exception '0223: % puo'' eseguire ads_mese_periodo (salta il cancello del team)', r;
     end if;
   end loop;
   if has_function_privilege('anon', 'public.ads_mese(date)', 'execute') then
-    raise exception '0221: anon puo'' eseguire ads_mese';
+    raise exception '0223: anon puo'' eseguire ads_mese';
   end if;
   if not has_function_privilege('authenticated', 'public.ads_mese(date)', 'execute') then
-    raise exception '0221: authenticated non puo'' eseguire ads_mese (la pagina Ads non funzionerebbe)';
+    raise exception '0223: authenticated non puo'' eseguire ads_mese (la pagina Ads non funzionerebbe)';
   end if;
 end $$;
 

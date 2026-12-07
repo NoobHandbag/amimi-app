@@ -195,7 +195,7 @@ console.log('\n== v1.5 (27-11): il giro del cron rilegge gli ultimi 7 giorni, un
   t('42 il fermo insights nomina il giorno in corso', /dateInCorso = date;/.test(SRC) && SRC.includes("return fail('insights', `${dateInCorso}: ${(e as Error).message}`, 502);"));
 }
 
-console.log('\n== v1.6 (07-12, migr 0221): acquisti da click, mese contro mese prima nella pagina Ads, dietro login ==');
+console.log('\n== v1.6 (07-12, migr 0223): acquisti da click, mese contro mese prima nella pagina Ads, dietro login ==');
 {
   t('43 insights chiede le finestre 7d_click e 1d_view (il totale resta quello delle campagne)',
     SRC.includes("const ATTR_WINDOWS = encodeURIComponent(JSON.stringify(['7d_click', '1d_view']));")
@@ -239,10 +239,10 @@ console.log('\n== v1.6 (07-12, migr 0221): acquisti da click, mese contro mese p
     && finestreLette_([{ action_type: 'omni_purchase', value: '2', '1d_view': '2' }]) && !finestreLette_(undefined)
     && SRC.includes("  .some((it) => ACTION_MAP[String(it.action_type ?? '')] === 'purchases' && ('7d_click' in it || '1d_view' in it));"));
 
-  const M221 = read('supabase/migrations/0221_ads_mese.sql');
+  const M221 = read('supabase/migrations/0223_ads_mese.sql');
   const mese = M221.slice(M221.indexOf('create or replace function public.ads_mese(p_mese date)'), M221.indexOf('grant execute on function public.ads_mese(date) to authenticated;'));
   const periodoOk = (m) => /revoke all on function public\.ads_mese_periodo\(date, date\) from public, anon, authenticated;/.test(m) && !/grant [^;]*ads_mese_periodo/.test(m);
-  t('46 0221: colonne nuove, il calcolo per periodo non e\' eseguibile da nessun ruolo dell\'app, la RPC solo da authenticated',
+  t('46 0223: colonne nuove, il calcolo per periodo non e\' eseguibile da nessun ruolo dell\'app, la RPC solo da authenticated',
     /alter table meta_ads_creative_daily add column if not exists purchases_click numeric;/.test(M221) && /alter table meta_ads_creative_daily add column if not exists purchase_value_click numeric;/.test(M221)
     && periodoOk(M221) && /revoke all on function public\.ads_mese\(date\) from public, anon;\ngrant execute on function public\.ads_mese\(date\) to authenticated;/.test(M221)
     && /security definer set search_path to 'public'/.test(mese));

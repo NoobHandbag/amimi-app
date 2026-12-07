@@ -29,7 +29,7 @@
 //  freq7 restano nella label finale e nei due ritorni anticipati (C3, X7: 'errori daily N' senza causa).
 // v1.5 (2026-11-27): il giro del cron rilegge gli ultimi 7 giorni chiusi invece del solo ieri (RUN_DAYS), con lo
 //  stesso upsert idempotente su (date, ad_id): un giro saltato non lascia piu' un giorno senza spesa.
-// v1.6 (2026-12-07, migr 0221): insights chiede anche le finestre di attribuzione e ogni riga del daily porta
+// v1.6 (2026-12-07, migr 0223): insights chiede anche le finestre di attribuzione e ogni riga del daily porta
 //  `purchases_click` e `purchase_value_click` (acquisti da click entro 7 giorni); la differenza col totale sono gli
 //  acquisti "solo visti" (visualizzazione entro 1 giorno). Servono alla card mensile della pagina Ads (regola di Dan
 //  del 07-12: le ads si giudicano anche col ROAS dei soli click).
