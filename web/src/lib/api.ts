@@ -595,33 +595,63 @@ export type HealthRow = { k: string; label: string; n: number; severity: string;
 // giorni (piu' il giorno dell'ultimo giro di ce-guard, se e' piu' vecchio): il verdetto di ieri resta finche' quello
 // di oggi non e' scritto. `day` e' l'ultimo giorno in cui ce-guard ha girato davvero, riconosciuto dalla chiave che
 // scrive solo lui (`ce_guard_letture`; il prefisso ce_ non basta: `ce_drift_live` la scrive anche v_health). `fermo`
-// dice che ce-guard non gira: nessun giro oggi e sono passate le 01:30 UTC, o l'ultimo e' piu' vecchio di ieri.
+// dice che ce-guard non gira: l'ultimo giro (`ora`, il created_at che ce-guard riscrive a ogni giro dalla v15) e' piu'
+// vecchio di 150 minuti, cioe' due giri saltati. Senza ora leggibile vale la regola a giorni di prima (nessun giro oggi
+// dopo le 01:30 UTC, o l'ultimo piu' vecchio di ieri).
 // Una lettura fallita non e' "nessun avviso": torna `errore` e la card lo dice (Regola 20a).
-export type HealthLatest = { day: string | null; rows: HealthRow[]; fermo: boolean; errore?: string };
-type HealthRiga = HealthRow & { day: string };
+export type HealthLatest = { day: string | null; ora?: string | null; rows: HealthRow[]; fermo: boolean; errore?: string };
+export const MINUTI_FERMO = 150;
+type HealthRiga = HealthRow & { day: string; created_at?: string | null };
 export const CHIAVE_CE_GUARD = 'ce_guard_letture';
 export const giornoUtc = (ms: number, giorniPrima = 0) => new Date(ms - giorniPrima * 86400000).toISOString().slice(0, 10);
 export const giornoPrima = (day: string) => giornoUtc(Date.parse(day + 'T00:00:00Z'), 1);
-export function checkFermo(giornoCheck: string | null, adessoMs: number): boolean {
+/** ce-guard e' fermo? Tre regole, basta una:
+ *  1. l'ultimo giro (`oraCheck`) e' piu' vecchio di 150 minuti rispetto all'orologio del SERVER (`orologioMs`: il
+ *     created_at piu' recente fra tutte le righe lette, scritte ogni pochi minuti da cs-sync, push-eventi, lead-cron...).
+ *     Cosi' un telefono con l'ora sbagliata non fa dire "fermo" a un sistema sano, ne' nasconde un fermo vero;
+ *  2. tace tutto health_log, non solo ce-guard: giro e orologio del server piu' vecchi di 6 ore per l'orologio del telefono;
+ *  3. la regola a giorni di prima (nessun giro oggi dopo le 01:30 UTC, o ultimo giro piu' vecchio di ieri).
+ *  Senza un'ora leggibile restano la 3 e, se c'e' solo l'ora del giro, i 150 minuti sull'orologio del telefono. */
+export function checkFermo(giornoCheck: string | null, adessoMs: number, oraCheck?: string | null, orologioMs?: number | null): boolean {
   if (!giornoCheck) return false; // senza nessun giro lo stato e' "nessun check letto", non "fermo"
+  const oraMs = oraCheck ? Date.parse(oraCheck) : NaN;
+  if (Number.isFinite(oraMs)) {
+    const server = orologioMs != null && Number.isFinite(orologioMs) ? orologioMs : null;
+    if (server != null && server - oraMs > MINUTI_FERMO * 60000) return true;
+    if (server == null && adessoMs - oraMs > MINUTI_FERMO * 60000) return true;
+    if (server != null && adessoMs - Math.max(server, oraMs) > 360 * 60000) return true;
+  }
   if (giornoCheck >= giornoUtc(adessoMs)) return false;
   if (giornoCheck < giornoUtc(adessoMs, 1)) return true;
   const d = new Date(adessoMs);
   return d.getUTCHours() * 60 + d.getUTCMinutes() >= 90;
+}
+/** Giorno e ora dell'ultimo giro, tutti e due dallo stesso istante e in ora di Roma (il `day` della riga e' UTC: il giro
+ *  delle 23:30 UTC e' gia' domani a Roma). Senza un'ora leggibile resta il giorno della riga. */
+export function quandoCheck(giornoCheck: string | null, oraCheck?: string | null): { giorno: string | null; ora: string | null } {
+  const oraMs = oraCheck ? Date.parse(oraCheck) : NaN;
+  if (Number.isFinite(oraMs)) {
+    const d = new Date(oraMs);
+    return { giorno: d.toLocaleDateString('it-IT', { day: 'numeric', month: 'short', timeZone: 'Europe/Rome' }), ora: d.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Rome' }) };
+  }
+  return { giorno: giornoCheck ? new Date(giornoCheck + 'T12:00:00Z').toLocaleDateString('it-IT', { day: 'numeric', month: 'short', timeZone: 'Europe/Rome' }) : null, ora: null };
 }
 /** I giorni da leggere: l'ultimo con righe, quello prima, e il giorno dell'ultimo giro di ce-guard. */
 export function giorniDaLeggere(giornoCheck: string, giornoUltimo: string | null): string[] {
   const ultimo = giornoUltimo && giornoUltimo > giornoCheck ? giornoUltimo : giornoCheck;
   return [...new Set([ultimo, giornoPrima(ultimo), giornoCheck])];
 }
-export function componiHealth(giornoCheck: string | null, righe: HealthRiga[], adessoMs: number): HealthLatest {
+export function componiHealth(giornoCheck: string | null, righe: HealthRiga[], adessoMs: number, oraCheck?: string | null): HealthLatest {
   if (!giornoCheck) return { day: null, rows: [], fermo: false };
   const perChiave = new Map<string, HealthRiga>();
   for (const r of [...righe].sort((a, b) => a.day.localeCompare(b.day))) perChiave.set(r.k, r);
   const rank = (s: string) => (s === 'bad' || s === 'error' ? 0 : s === 'warn' ? 1 : 2);
   const rows = [...perChiave.values()].map(({ k, label, n, severity, day }) => ({ k, label, n, severity, day }))
     .sort((a, b) => rank(a.severity) - rank(b.severity) || a.k.localeCompare(b.k));
-  return { day: giornoCheck, rows, fermo: checkFermo(giornoCheck, adessoMs) };
+  // orologio del server: l'ultima scrittura di chiunque in health_log
+  const tempi = righe.map((r) => (r.created_at ? Date.parse(r.created_at) : NaN)).filter((t) => Number.isFinite(t));
+  const orologioMs = tempi.length ? Math.max(...tempi) : null;
+  return { day: giornoCheck, ora: oraCheck ?? null, rows, fermo: checkFermo(giornoCheck, adessoMs, oraCheck, orologioMs) };
 }
 /** Conteggi della card e dei KPI di Salute dalle stesse righe: `error` conta come da sistemare. Una riga ok rimasta a
  *  ieri dopo le 07:00 UTC (a quell'ora ogni scrittore giornaliero ha gia' girato) non e' un ok di oggi: sta in `nonAggiornate`. */
@@ -645,17 +675,18 @@ export function statoHealth(h: HealthLatest, adessoMs: number) {
 // PURE:health-latest (fine)
 export async function fetchHealthLatest(): Promise<HealthLatest> {
   const vuoto = (errore: string): HealthLatest => ({ day: null, rows: [], fermo: false, errore });
-  const check = await supabase.from('health_log').select('day').eq('k', CHIAVE_CE_GUARD).order('day', { ascending: false }).limit(1);
+  const check = await supabase.from('health_log').select('day,created_at').eq('k', CHIAVE_CE_GUARD).order('day', { ascending: false }).limit(1);
   if (check.error) return vuoto(check.error.message);
-  const giornoCheck = check.data && check.data[0] ? (check.data[0] as { day: string }).day : null;
+  const ultimoGiro = check.data && check.data[0] ? (check.data[0] as { day: string; created_at: string | null }) : null;
+  const giornoCheck = ultimoGiro ? ultimoGiro.day : null;
   if (!giornoCheck) return { day: null, rows: [], fermo: false };
   const ultimo = await supabase.from('health_log').select('day').order('day', { ascending: false }).limit(1);
   if (ultimo.error) return vuoto(ultimo.error.message);
   const giornoUltimo = ultimo.data && ultimo.data[0] ? (ultimo.data[0] as { day: string }).day : null;
   // al piu' tre giorni di righe (circa 70 l'uno): lontano dal tetto di 1.000 di PostgREST
-  const { data, error } = await supabase.from('health_log').select('day,k,label,n,severity').in('day', giorniDaLeggere(giornoCheck, giornoUltimo));
+  const { data, error } = await supabase.from('health_log').select('day,k,label,n,severity,created_at').in('day', giorniDaLeggere(giornoCheck, giornoUltimo));
   if (error) return vuoto(error.message);
-  return componiHealth(giornoCheck, (data ?? []) as HealthRiga[], Date.now());
+  return componiHealth(giornoCheck, (data ?? []) as HealthRiga[], Date.now(), ultimoGiro?.created_at ?? null);
 }
 
 // ---------- PAGE: Salute — per-person digest (brief 2026-07-08) ----------
