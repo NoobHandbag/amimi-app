@@ -62,9 +62,13 @@ export function pianoArrivo(modo: ModoArrivo, valore: string, giaArrivati: numbe
 // `.range(from, to)` e un ordine STABILE la cui ultima colonna e' la chiave unica che `chiave` restituisce.
 // Ci si ferma solo su una pagina VUOTA e l'offset avanza delle righe ricevute: un db-max-rows piu' basso di `dim`
 // renderebbe corta anche una pagina di mezzo, e fermarsi li' rifarebbe il taglio in silenzio. Una riga che scivola alla
-// pagina dopo (ordine nuovo fra due letture) si legge una volta sola. Errore di una pagina = lancia: una lista a meta'
-// non e' mai "tutti". Oltre `maxPagine` lancia (un server che ignora l'offset non fa girare il ciclo per sempre).
-// Modulo PURO: lo prova tests/letture_pagine_guardie.mjs.
+// pagina dopo (ordine nuovo fra due letture) si legge una volta sola. Limite noto (Gate 2 del 07-12, C1): se fra due
+// pagine SPARISCE una riga gia' letta (ordine cancellato), la prima della pagina dopo scivola indietro e si perde; le
+// pagine sono a un secondo l'una dall'altra, e se mai contasse serve il keyset (gt sull'ultima chiave) al posto
+// dell'offset. Una chiave doppia DENTRO una pagina non e' uno scivolamento ma una vista con la chiave non unica (C2:
+// v_margine_sku con un codice_norm doppio in products): lancia, invece di tenerne una in silenzio. Errore di una
+// pagina = lancia: una lista a meta' non e' mai "tutti". Oltre `maxPagine` lancia (un server che ignora l'offset non
+// fa girare il ciclo per sempre). Modulo PURO: lo prova tests/letture_pagine_guardie.mjs.
 export const PAGINA_LETTURA = 1000;
 export type PaginaLetta<T> = { data: T[] | null; error: { message: string } | null };
 export async function leggiTutto<T>(
@@ -82,8 +86,11 @@ export async function leggiTutto<T>(
     const righe = data ?? [];
     if (!righe.length) return out;
     from += righe.length;
+    const inPagina = new Set<string>();
     for (const r of righe) {
       const k = chiave(r);
+      if (inPagina.has(k)) throw new Error(`chiave doppia nella stessa pagina (${k}): la vista non ha una chiave unica, dati da controllare`);
+      inPagina.add(k);
       if (!visti.has(k)) { visti.add(k); out.push(r); }
     }
   }

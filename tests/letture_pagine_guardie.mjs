@@ -1,4 +1,4 @@
-// tests/letture_pagine_guardie.mjs — le letture che passano 1.000 righe si leggono a pagine (07-12-2026, CASI_APERTI n.66 b)
+// tests/letture_pagine_guardie.mjs: le letture che passano 1.000 righe si leggono a pagine (07-12-2026, CASI_APERTI n.66 b)
 //   node tests/letture_pagine_guardie.mjs   (Node 24 strippa i tipi TS all'import)
 //
 // PostgREST restituisce al massimo 1.000 righe SENZA errore (Regola Ferrea 20 b). Al 07-12 v_clienti_rfm aveva 1.217
@@ -83,6 +83,24 @@ t('la pagina e\' da 1.000 righe (il tetto di PostgREST)', PAGINA_LETTURA === 100
   t('riga che scivola alla pagina dopo: letta una volta sola, nessuna persa', out.length === 1217 && unici(out) && righe(1217).every((r) => out.some((o) => o.k === r.k)), `${out.length} righe`);
 }
 {
+  // limite noto (Gate 2 del 07-12, C1): una riga gia' letta che SPARISCE fra due pagine fa scivolare indietro la
+  // successiva, che si perde. Il caso fissa il comportamento dichiarato nel commento di leggiTutto: se un giorno si passa
+  // al keyset questa riga diventa rossa e va aggiornata insieme al commento.
+  const dati = righe(1217);
+  const s = server(dati, { primaDi: (n, d) => { if (n === 1) d.shift(); } });
+  const out = await leggiTutto(s.pagina, chiave);
+  t('limite noto: una riga gia\' letta che sparisce fra due pagine fa perdere la prima della pagina dopo (c01000)', out.length === 1216 && unici(out) && !out.some((o) => o.k === 'c01000'), `${out.length} righe`);
+}
+{
+  // C2: chiave doppia dentro la stessa pagina = la vista non ha una chiave unica (v_margine_sku con un codice_norm doppio
+  // in products). Prima della paginazione il doppione si vedeva; scartarlo in silenzio sarebbe peggio: lancia.
+  const dati = [...righe(10), { k: 'c00003' }, ...righe(5, 'z')];
+  const s = server(dati);
+  let preso = null;
+  try { await leggiTutto(s.pagina, chiave); } catch (e) { preso = e; }
+  t('chiave doppia nella stessa pagina: lancia (non tiene una riga in silenzio)', preso instanceof Error && /chiave doppia nella stessa pagina \(c00003\)/.test(preso.message));
+}
+{
   const s = server(righe(1217), { ignoraOffset: true });
   let preso = null;
   try { await leggiTutto(s.pagina, chiave, 1000, 5); } catch (e) { preso = e; }
@@ -101,11 +119,13 @@ const PAGINATE = {
   v_margine_ordine: "leggiTutto<MargOrdine>((from, to) => supabase.from('v_margine_ordine').select('*').eq('year', anno)\n    .order('created_at_shop', { ascending: false }).order('order_id').range(from, to), (r) => String(r.order_id));",
   v_margine_sku: "leggiTutto<MargSku>((from, to) => supabase.from('v_margine_sku').select('*').eq('year', anno)\n    .order('month').order('codice_norm').order('canale').range(from, to), (r) => `${r.month}|${r.codice_norm}|${r.canale}`);",
 };
-// ogni `.from('<vista>')` nel testo: l'istruzione (fino al primo `;`) deve avere `.range(from, to)` ed essere dentro leggiTutto
+// ogni `.from('<vista>')` nel testo, con qualunque virgoletta e spazi (Gate 2 del 07-12, C3): l'istruzione (fino al
+// primo `;`) deve avere `.range(from, to)` ed essere dentro leggiTutto
 function lettureSenzaPagine(src, vista) {
   const male = [];
-  const ago = `.from('${vista}')`;
-  for (let i = src.indexOf(ago); i >= 0; i = src.indexOf(ago, i + 1)) {
+  const ago = new RegExp(`\\.from\\(\\s*['"\`]${vista}['"\`]\\s*\\)`, 'g');
+  for (const m of src.matchAll(ago)) {
+    const i = m.index;
     const fine = src.indexOf(';', i);
     const istr = src.slice(i, fine < 0 ? undefined : fine);
     const prima = src.slice(Math.max(0, i - 160), i);
@@ -141,6 +161,7 @@ const apiVecchia = API.replace(PAGINATE.v_clienti_rfm, "await supabase.from('v_c
 t('api.ts con la lettura di Clienti rimessa senza range: rosso', apiVecchia !== API && lettureSenzaPagine(apiVecchia, 'v_clienti_rfm').length === 1);
 const apiLimit = API.replace(".order('order_id').range(from, to)", ".order('order_id').limit(5000)");
 t('api.ts coi margini a limit invece che a pagine: rosso', apiLimit !== API && lettureSenzaPagine(apiLimit, 'v_margine_ordine').length === 1);
+t('la lettura vecchia con le virgolette doppie e\' segnalata', lettureSenzaPagine(VECCHIA.replace("'v_clienti_rfm'", '"v_clienti_rfm"'), 'v_clienti_rfm').length === 1);
 const fuoriHelper = "const { data } = await supabase.from('v_margine_sku').select('*').range(from, to);";
 t('un range fuori da leggiTutto (una pagina sola) e\' segnalato', lettureSenzaPagine(fuoriHelper, 'v_margine_sku').length === 1);
 
