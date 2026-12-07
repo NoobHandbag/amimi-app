@@ -255,6 +255,14 @@ function SupplierDetail({ sup, pin, chi, onBack, onAdd, reload, openByCodice }: 
   );
 }
 
+// PURE:ordini-totale (inizio)
+// Totale della card scura "Pezzi in arrivo": somma dei pezzi delle righe aperte con una quantita'. Se tutte le righe
+// aperte sono a quantita' da definire non c'e' un numero da mostrare (contate = 0): la card mette "?", mai uno zero.
+function totaleInArrivo(aperti: { pezzi: number; contate: number; wip: number }[]) {
+  return { pezzi: aperti.reduce((t, s) => t + s.pezzi, 0), contate: aperti.reduce((t, s) => t + s.contate, 0), wip: aperti.reduce((t, s) => t + s.wip, 0), fornitori: aperti.length };
+}
+// PURE:ordini-totale (fine)
+
 export default function Ordini({ pin, chi, initial, onMateriali }: { pin: string; chi: string; initial?: string; onMateriali?: () => void }) {
   const [grp, setGrp] = useState<OrdGruppo[]>([]);
   // deep-link: 'new' apre il form vuoto; 'new:CODICE' lo apre precompilato (riordino da magazzino, item 21)
@@ -300,13 +308,15 @@ export default function Ordini({ pin, chi, initial, onMateriali }: { pin: string
     for (const g of grp) { const k = g.fornitore ?? '—'; const a = m.get(k) ?? []; a.push(...g.righe); m.set(k, a); }
     return [...m.entries()].map(([fornitore, lines]) => {
       const aperte = lines.filter((l) => !l.completo);
-      return { fornitore, lines, aperte: aperte.length, pezzi: aperte.reduce((s, l) => s + Number(l.mancano || 0), 0) };
+      // una riga a quantita' da definire (wip) non ha un numero: fuori dalla somma, come nel dettaglio dove mostra "?"
+      const contate = aperte.filter((l) => !l.wip);
+      return { fornitore, lines, aperte: aperte.length, contate: contate.length, wip: aperte.length - contate.length, pezzi: contate.reduce((s, l) => s + Number(l.mancano || 0), 0) };
     }).sort((a, b) => b.aperte - a.aperte || a.fornitore.localeCompare(b.fornitore));
   }, [grp]);
 
   const inArrivo = useMemo(() => {
     const aperti = byForn.filter((s) => s.aperte > 0);
-    return { pezzi: aperti.reduce((t, s) => t + s.pezzi, 0), fornitori: aperti.length, wip: aperti.reduce((t, s) => t + s.lines.filter((l) => !l.completo && l.wip).length, 0) };
+    return totaleInArrivo(aperti);
   }, [byForn]);
 
   if (err) return <div className="screen scr-ordini"><AppBar title="Ordini" /><div className="card err">Errore: {err}</div></div>;
@@ -344,9 +354,9 @@ export default function Ordini({ pin, chi, initial, onMateriali }: { pin: string
       {/* Tema A (caso 44, Dan 07-12 "decidi tu"): la card scura e' il totale dei pezzi che mancano, la somma dei numeri a
           destra di ogni fornitore; le righe a quantita' da definire (wip) non hanno un numero e si contano a parte */}
       {inArrivo.fornitori > 0 && (
-        <div className="kpis ord-kpis">
+        <div className="kpis">
           <div className="ds-kpi hero">
-            <div className="v">{inArrivo.pezzi}</div>
+            <div className="v">{inArrivo.contate > 0 ? inArrivo.pezzi : '?'}</div>
             <div className="l">Pezzi in arrivo</div>
             <div className="s">da {inArrivo.fornitori} {inArrivo.fornitori === 1 ? 'fornitore' : 'fornitori'}{inArrivo.wip > 0 ? ` · ${inArrivo.wip} ${inArrivo.wip === 1 ? 'riga' : 'righe'} a quantità da definire` : ''}</div>
           </div>
@@ -364,9 +374,10 @@ export default function Ordini({ pin, chi, initial, onMateriali }: { pin: string
                 <div className="ds-schips">
                   {s.aperte > 0 ? <span className="a">{s.aperte} in arrivo</span> : <span className="ok">tutto arrivato</span>}
                   <span className="r">{s.lines.length} {s.lines.length === 1 ? 'riga' : 'righe'}</span>
+                  {s.wip > 0 && <span className="r">{s.wip} a quantità da definire</span>}
                 </div>
               </div>
-              {s.aperte > 0 && <span className="ord-val">{s.pezzi}<small> pz</small></span>}
+              {s.aperte > 0 && <span className="ord-val">{s.contate > 0 ? s.pezzi : '?'}<small> pz</small></span>}
               <span className="chev"><Icon name="chevron" size={18} /></span>
             </button>
           ))}

@@ -582,14 +582,64 @@ export async function fetchOpsFlags(): Promise<OpsFlags> {
 }
 
 export type HealthRow = { k: string; label: string; n: number; severity: string };
-export async function fetchHealthLatest(): Promise<{ day: string | null; rows: HealthRow[] }> {
-  const last = await supabase.from('health_log').select('day').order('day', { ascending: false }).limit(1);
-  const day = last.data && last.data[0] ? (last.data[0] as { day: string }).day : null;
-  if (!day) return { day: null, rows: [] };
-  const { data } = await supabase.from('health_log').select('k,label,n,severity').eq('day', day);
-  const rank = (s: string) => (s === 'bad' ? 0 : s === 'warn' ? 1 : 2);
-  const rows = ((data ?? []) as HealthRow[]).sort((a, b) => rank(a.severity) - rank(b.severity) || a.k.localeCompare(b.k));
-  return { day, rows };
+// PURE:health-latest (inizio)
+// Salute legge health_log, dove scrivono in tanti e a ore diverse (UTC): ce-guard ogni ora al minuto :30 (cron
+// `30 * * * *`, migr 0051; le sue righe ce_* del giorno nascono alle 00:30), v_health una volta al giorno alle 06:00
+// (refresh_health_log), sales-guard alle 05:45, le sync quando girano. Fino al 07-12 la card leggeva solo l'ultimo
+// giorno: da mezzanotte alle 06:00 UTC mancavano tutte le righe scritte una volta al giorno e poteva dire "Tutto in
+// ordine" con le righe rosse di ieri sparite. Ora vale, chiave per chiave, la riga piu' recente fra gli ultimi due
+// giorni (piu' il giorno dell'ultimo giro di ce-guard, se e' piu' vecchio): il verdetto di ieri resta finche' quello
+// di oggi non e' scritto. `day` e' l'ultimo giorno in cui ce-guard ha girato davvero, riconosciuto dalla chiave che
+// scrive solo lui (`ce_guard_letture`; il prefisso ce_ non basta: `ce_drift_live` la scrive anche v_health). `fermo`
+// dice che ce-guard non gira: nessun giro oggi e sono passate le 01:30 UTC, o l'ultimo e' piu' vecchio di ieri.
+// Una lettura fallita non e' "nessun avviso": torna `errore` e la card lo dice (Regola 20a).
+export type HealthLatest = { day: string | null; rows: HealthRow[]; fermo: boolean; errore?: string };
+type HealthRiga = HealthRow & { day: string };
+export const CHIAVE_CE_GUARD = 'ce_guard_letture';
+export const giornoUtc = (ms: number, giorniPrima = 0) => new Date(ms - giorniPrima * 86400000).toISOString().slice(0, 10);
+export const giornoPrima = (day: string) => giornoUtc(Date.parse(day + 'T00:00:00Z'), 1);
+export function checkFermo(giornoCheck: string | null, adessoMs: number): boolean {
+  if (!giornoCheck) return false; // senza nessun giro lo stato e' "nessun check letto", non "fermo"
+  if (giornoCheck >= giornoUtc(adessoMs)) return false;
+  if (giornoCheck < giornoUtc(adessoMs, 1)) return true;
+  const d = new Date(adessoMs);
+  return d.getUTCHours() * 60 + d.getUTCMinutes() >= 90;
+}
+/** I giorni da leggere: l'ultimo con righe, quello prima, e il giorno dell'ultimo giro di ce-guard. */
+export function giorniDaLeggere(giornoCheck: string, giornoUltimo: string | null): string[] {
+  const ultimo = giornoUltimo && giornoUltimo > giornoCheck ? giornoUltimo : giornoCheck;
+  return [...new Set([ultimo, giornoPrima(ultimo), giornoCheck])];
+}
+export function componiHealth(giornoCheck: string | null, righe: HealthRiga[], adessoMs: number): HealthLatest {
+  if (!giornoCheck) return { day: null, rows: [], fermo: false };
+  const perChiave = new Map<string, HealthRiga>();
+  for (const r of [...righe].sort((a, b) => a.day.localeCompare(b.day))) perChiave.set(r.k, r);
+  const rank = (s: string) => (s === 'bad' || s === 'error' ? 0 : s === 'warn' ? 1 : 2);
+  const rows = [...perChiave.values()].map(({ k, label, n, severity }) => ({ k, label, n, severity }))
+    .sort((a, b) => rank(a.severity) - rank(b.severity) || a.k.localeCompare(b.k));
+  return { day: giornoCheck, rows, fermo: checkFermo(giornoCheck, adessoMs) };
+}
+/** Conteggi della card e dei KPI di Salute dalle stesse righe: `error` conta come da sistemare. */
+export function contaHealth(rows: HealthRow[]) {
+  const bad = rows.filter((r) => r.severity === 'bad' || r.severity === 'error');
+  const warn = rows.filter((r) => r.severity === 'warn');
+  const ok = rows.filter((r) => r.severity === 'ok');
+  return { bad, warn, ok };
+}
+// PURE:health-latest (fine)
+export async function fetchHealthLatest(): Promise<HealthLatest> {
+  const vuoto = (errore: string): HealthLatest => ({ day: null, rows: [], fermo: false, errore });
+  const check = await supabase.from('health_log').select('day').eq('k', CHIAVE_CE_GUARD).order('day', { ascending: false }).limit(1);
+  if (check.error) return vuoto(check.error.message);
+  const giornoCheck = check.data && check.data[0] ? (check.data[0] as { day: string }).day : null;
+  if (!giornoCheck) return { day: null, rows: [], fermo: false };
+  const ultimo = await supabase.from('health_log').select('day').order('day', { ascending: false }).limit(1);
+  if (ultimo.error) return vuoto(ultimo.error.message);
+  const giornoUltimo = ultimo.data && ultimo.data[0] ? (ultimo.data[0] as { day: string }).day : null;
+  // al piu' tre giorni di righe (circa 70 l'uno): lontano dal tetto di 1.000 di PostgREST
+  const { data, error } = await supabase.from('health_log').select('day,k,label,n,severity').in('day', giorniDaLeggere(giornoCheck, giornoUltimo));
+  if (error) return vuoto(error.message);
+  return componiHealth(giornoCheck, (data ?? []) as HealthRiga[], Date.now());
 }
 
 // ---------- PAGE: Salute — per-person digest (brief 2026-07-08) ----------
