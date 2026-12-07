@@ -90,6 +90,20 @@
 .scr-ads tr.cur td.l { color: var(--interactive); font-weight: 600; }
 .scr-ads tr.cur td.l .muted { display: block; color: inherit; font-size: 11.5px; font-weight: 500; }
 
+/* ---- il mese contro il mese prima (07-12, migr 0221): scelta del mese, tabella a quattro colonne che sta intera a
+   390 px (numeri a destra, il mese prima e il dettaglio piccoli sotto), righe "per confronto" in grigio ---- */
+.scr-ads .ads-mese-scelta { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: 13.5px; }
+.scr-ads .ads-mese-scelta select { font: inherit; padding: 5px 8px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface); color: var(--ink); }
+.scr-ads .ads-mese-per { margin-top: 0; }
+.scr-ads .ads-mese-t { width: 100%; }
+.scr-ads .ads-mese-t :is(th, td) { padding-left: 5px; padding-right: 5px; text-align: right; vertical-align: top; font-variant-numeric: tabular-nums; }
+.scr-ads .ads-mese-t :is(th, td):first-child { padding-left: 0; text-align: left; }
+.scr-ads .ads-mese-t :is(th, td):last-child { padding-right: 0; }
+.scr-ads .ads-mese-t td small { display: block; font-size: 11px; color: var(--ink-muted); }
+.scr-ads .ads-mese-t tr.minore td { color: var(--ink-muted); font-size: 13px; }
+.scr-ads .ads-mese-t tr.minore td b { font-weight: 600; }
+.scr-ads .ads-mese-h3 { margin: 16px 0 6px; font-size: 15px; }
+
 /* ---- stampa (Ctrl+P, la schermata non ha il bottone PDF): "Video" resta bianco sul nero (la card scura e la sua
    pillola li tiene gia' shell.css); "mostra in pausa" e' un comando e non si stampa.
    Architettura e' piu' lunga di un foglio: index.css la teneva intera e saltava al foglio dopo, lasciando il primo

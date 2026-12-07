@@ -187,3 +187,112 @@ test("14 contro 14: CPA senza acquisti '0 acq.' sul limite inferiore, frecce col
   await expect(freccia('Campagna buona', 1)).toHaveText('▲');   // a schermo la stessa freccia di prima
   expect(errori).toEqual([]);
 });
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Pagina Ads (#ads) dal 07-12 (migr 0221, decisione di Dan): dietro il login del team e con la card "Il mese contro il
+// mese prima" (RPC ads_mese). Stesse garanzie della parte sopra: ogni richiesta a *.supabase.co e' intercettata, le viste
+// v_ads_* rispondono [] e la RPC risponde coi numeri veri di novembre e ottobre 2026 (cur e prev), qualunque mese chieda.
+const SESSIONE = JSON.stringify({
+  access_token: 'finto', refresh_token: 'finto', token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600,
+  user: { id: '00000000-0000-0000-0000-0000000000cc', aud: 'authenticated', role: 'authenticated', email: 'prova@amimi.it', app_metadata: {}, user_metadata: {}, created_at: '2026-01-01T00:00:00Z' },
+});
+const periodo = (from: string, to: string, spesa: number, fatt: number, meta: Riga, shop: Riga, campagne: Riga[]) =>
+  ({ from, to, giorni: 30, spesa, giorni_senza_spesa: 0, fatturato_lordo: fatt, meta, shopify: shop, campagne });
+function meseFinto(mese: string, senzaClick = 0) {
+  const prima = new Date(Date.UTC(Number(mese.slice(0, 4)), Number(mese.slice(5, 7)) - 2, 1)).toISOString().slice(0, 10);
+  return {
+    state: 'on', mese, intero: true, oggi: giornoFa(0), meta_dati_al: IERI, ordini_dati_al: `${IERI}T06:19:00Z`,
+    cur: periodo(mese, mese.slice(0, 8) + '28', 760.76, 27799.21,
+      { acquisti: 44, valore: 5592.13, acquisti_click: 17, valore_click: 2096.38, righe: 216, righe_senza_click: senzaClick },
+      { ordini_sito: 252, in_attribuzione: 0, toccati: 15, lordo_toccati: 1749.9, ultima: 5, lordo_ultima: 555.15 },
+      [{ campagna: 'COLD', spesa: 656.61, acquisti: 15, valore: 2034.1, acquisti_click: 6, valore_click: 810.45, righe_senza_click: senzaClick },
+        { campagna: 'SUPER HOT', spesa: 104.15, acquisti: 29, valore: 3558.03, acquisti_click: 11, valore_click: 1285.93, righe_senza_click: 0 }]),
+    prev: periodo(prima, prima.slice(0, 8) + '28', 866.16, 18880.12,
+      { acquisti: 36, valore: 4545, acquisti_click: 13, valore_click: 1602, righe: 213, righe_senza_click: 0 },
+      { ordini_sito: 140, in_attribuzione: 0, toccati: 11, lordo_toccati: 1413, ultima: 7, lordo_ultima: 913.5 },
+      [{ campagna: 'COLD', spesa: 775.26, acquisti: 16, valore: 1986, acquisti_click: 8, valore_click: 985.5, righe_senza_click: 0 },
+        { campagna: 'SUPER HOT', spesa: 90.9, acquisti: 20, valore: 2559, acquisti_click: 5, valore_click: 616.5, righe_senza_click: 0 }]),
+  };
+}
+
+async function apriAds(page: Page, opts: { sessione: boolean; mese?: (m: string) => { body?: unknown; errore?: Riga } }) {
+  const errori: string[] = [];
+  const mesi: string[] = [];
+  page.on('pageerror', (e) => errori.push(e.message));
+  await page.addInitScript(({ s }) => { localStorage.setItem('amimi_chi', 'Ale'); if (s) localStorage.setItem('amimi-cs-auth', s); }, { s: opts.sessione ? SESSIONE : null });
+  await page.route(/fonts\.(googleapis|gstatic)\.com\//, (route) => route.fulfill({ status: 200, contentType: 'text/css', body: '' }));
+  await page.route(/supabase\.co\//, async (route) => {
+    const req = route.request();
+    const url = new URL(req.url());
+    const json = (body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+    if (url.pathname.endsWith('/rest/v1/rpc/ads_mese') && req.method() === 'POST') {
+      const m = String((req.postDataJSON() as { p_mese: string }).p_mese);
+      mesi.push(m);
+      const r = (opts.mese ?? ((x: string) => ({ body: meseFinto(x) })))(m);
+      return r.errore ? json(r.errore, 400) : json(r.body);
+    }
+    return json([]);
+  });
+  await page.goto('#ads');
+  return { errori, mesi };
+}
+
+test('Ads senza sessione: il login del team, nessuna lettura del mese', async ({ page }) => {
+  const r = await apriAds(page, { sessione: false });
+  await expect(page.getByRole('button', { name: 'Accedi con Google' })).toBeVisible();
+  await expect(page.getByText(/Email \(@amimi\.it/)).toBeVisible();
+  await expect(page.locator('section.ads-mese')).toHaveCount(0);
+  expect(r.mesi).toEqual([]);
+  expect(r.errori).toEqual([]);
+});
+
+test('Ads con sessione: il mese contro il mese prima coi numeri di novembre e ottobre, e il cambio di mese', async ({ page }) => {
+  const r = await apriAds(page, { sessione: true });
+  const card = page.locator('section.ads-mese');
+  await expect(card.getByRole('heading', { name: 'Il mese contro il mese prima' })).toBeVisible();
+  const riga = (voce: string) => card.locator('table.ads-mese-t').first().locator('tr', { hasText: voce });
+  // MER 27.799,21 / 760,76 = 36,5 contro 18.880,12 / 866,16 = 21,8: +68%
+  await expect(riga('MER')).toContainText('36,5');
+  await expect(riga('MER')).toContainText('21,8');
+  await expect(riga('MER').locator('.ds-delta')).toHaveText('+68%');
+  await expect(riga('MER').locator('.ds-delta')).toHaveClass(/up/);
+  // spesa sul fatturato 2,7% contro 4,6%: in punti, e scendere e' bene
+  await expect(riga('Spesa sul fatturato').locator('.ds-delta')).toHaveText('−1,9 punti');
+  await expect(riga('Spesa sul fatturato').locator('.ds-delta')).toHaveClass(/up/);
+  // ROAS solo click 2.096,38 / 760,76 = 2,76 contro 1.602 / 866,16 = 1,85: +49%
+  await expect(riga('ROAS Meta, solo click')).toContainText('2,76');
+  await expect(riga('ROAS Meta, solo click')).toContainText('1,85');
+  await expect(riga('ROAS Meta, solo click').locator('.ds-delta')).toHaveText('+49%');
+  // Shopify toccati 1.749,90 / 760,76 = 2,30 contro 1,63, con 15 ordini a 50,72 l'uno
+  await expect(riga('ROAS ordini Shopify toccati')).toContainText('2,30');
+  await expect(riga('ROAS ordini Shopify toccati')).toContainText('1,63');
+  await expect(riga('ROAS ordini Shopify toccati')).toContainText(/15 ordini, 50,72/);
+  // dichiarato con la quota di solo visti: 27 su 44 = 61,4%
+  await expect(riga('ROAS Meta dichiarato')).toContainText('61,4% solo visti');
+  // per campagna: SUPER HOT ROAS click 1.285,93 / 104,15 = 12,35
+  await expect(card.locator('table.ads-mese-t').nth(1).locator('tr', { hasText: 'SUPER HOT' })).toContainText('12,35');
+  // cambio di mese: nuova lettura col mese scelto
+  const opzioni = await card.locator('#ads-mese-sel option').evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value));
+  await card.locator('#ads-mese-sel').selectOption(opzioni[2]);
+  await expect.poll(() => r.mesi).toEqual([opzioni[1], opzioni[2]]);
+  const testo = await card.innerText();
+  expect(testo).not.toMatch(/NaN|undefined|Infinity/);
+  expect(testo).not.toContain(String.fromCharCode(0x2014));
+  expect(r.errori).toEqual([]);
+});
+
+test('Ads: righe senza la parte da click = ROAS solo click n.d. con l\'avviso; un errore della RPC resta nella card', async ({ page }) => {
+  await apriAds(page, { sessione: true, mese: (m) => ({ body: meseFinto(m, 12) }) });
+  const card = page.locator('section.ads-mese');
+  const riga = (voce: string) => card.locator('table.ads-mese-t').first().locator('tr', { hasText: voce });
+  await expect(riga('ROAS Meta, solo click').locator('td').nth(1)).toContainText('n.d.');
+  await expect(riga('ROAS Meta, solo click').locator('.muted')).toHaveText('n.d.');
+  await expect(card.getByText(/La parte da click non e' ancora letta per 12 righe/)).toBeVisible();
+  await expect(riga('MER')).toContainText('36,5');
+
+  const page2 = await page.context().newPage();
+  const r2 = await apriAds(page2, { sessione: true, mese: () => ({ errore: { code: '22023', message: 'ads_mese: mese non valido', details: null, hint: null } }) });
+  await expect(page2.getByText('Numeri del mese non letti: ads_mese: mese non valido')).toBeVisible();
+  await expect(page2.getByRole('heading', { name: 'Architettura' })).toBeVisible();
+  expect(r2.errori).toEqual([]);
+});

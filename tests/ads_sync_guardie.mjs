@@ -195,5 +195,73 @@ console.log('\n== v1.5 (27-11): il giro del cron rilegge gli ultimi 7 giorni, un
   t('42 il fermo insights nomina il giorno in corso', /dateInCorso = date;/.test(SRC) && SRC.includes("return fail('insights', `${dateInCorso}: ${(e as Error).message}`, 502);"));
 }
 
+console.log('\n== v1.6 (07-12, migr 0221): acquisti da click, mese contro mese prima nella pagina Ads, dietro login ==');
+{
+  t('43 insights chiede le finestre 7d_click e 1d_view (il totale resta quello delle campagne)',
+    SRC.includes("const ATTR_WINDOWS = encodeURIComponent(JSON.stringify(['7d_click', '1d_view']));")
+    && SRC.includes('&fields=${insightFields}&action_attribution_windows=${ATTR_WINDOWS}&limit=200`'));
+  // PURE: replica di parseActionsWin_ su una risposta di forma reale (SUPER HOT di novembre 2026, letta il 07-12)
+  const ACTION_MAP = { purchase: 'purchases', omni_purchase: 'purchases', 'offsite_conversion.fb_pixel_purchase': 'purchases', landing_page_view: 'landing_page_views' };
+  const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
+  function parseActionsWin_(arr, win) {
+    const out = {};
+    if (!Array.isArray(arr)) return out;
+    for (const it of arr) {
+      const tipo = String(it.action_type ?? '');
+      const mapped = ACTION_MAP[tipo] ?? tipo;
+      if (!mapped) continue;
+      const v = num(it[win]);
+      if (!(mapped in out) || v > out[mapped]) out[mapped] = v;
+    }
+    return out;
+  }
+  const azioni = [
+    { action_type: 'purchase', value: '29', '7d_click': '11', '1d_view': '18' },
+    { action_type: 'omni_purchase', value: '29', '7d_click': '11', '1d_view': '18' },
+    { action_type: 'offsite_conversion.fb_pixel_purchase', value: '29', '7d_click': '11', '1d_view': '18' },
+    { action_type: 'landing_page_view', value: '40', '7d_click': '40' },
+  ];
+  const k = parseActionsWin_(azioni, '7d_click'), v = parseActionsWin_(azioni, '1d_view');
+  t('44 la parte da click e quella vista sommano il totale; le forme dello stesso acquisto non si sommano',
+    k.purchases === 11 && v.purchases === 18 && k.purchases + v.purchases === 29 && k.landing_page_views === 40, JSON.stringify(k));
+  t('44b finestra assente su una riga (zero acquisti da click) = 0, mai undefined o NaN',
+    parseActionsWin_([{ action_type: 'purchase', value: '2', '1d_view': '2' }], '7d_click').purchases === 0 && Object.keys(parseActionsWin_(null, '7d_click')).length === 0);
+  t('44c la parseActionsWin_ del sorgente e\' quella provata qui', SRC.includes('const mapped = ACTION_MAP[tipo] ?? tipo;') && SRC.includes('const v = num(it[win]);')
+    && /function parseActionsWin_\(arr: unknown, win: string\): Record<string, number> \{/.test(SRC));
+  t('45 ogni riga del daily porta la parte da click di acquisti e valore',
+    SRC.includes("const aClick = parseActionsWin_(r.actions, '7d_click');") && SRC.includes("const avClick = parseActionsWin_(r.action_values, '7d_click');")
+    && SRC.includes("purchases_click: aClick['purchases'] || 0, purchase_value_click: avClick['purchases'] || 0,"));
+
+  const M221 = read('supabase/migrations/0221_ads_mese.sql');
+  const mese = M221.slice(M221.indexOf('create or replace function public.ads_mese(p_mese date)'), M221.indexOf('grant execute on function public.ads_mese(date) to authenticated;'));
+  const periodoOk = (m) => /revoke all on function public\.ads_mese_periodo\(date, date\) from public, anon, authenticated;/.test(m) && !/grant [^;]*ads_mese_periodo/.test(m);
+  t('46 0221: colonne nuove, il calcolo per periodo non e\' eseguibile da nessun ruolo dell\'app, la RPC solo da authenticated',
+    /alter table meta_ads_creative_daily add column if not exists purchases_click numeric;/.test(M221) && /alter table meta_ads_creative_daily add column if not exists purchase_value_click numeric;/.test(M221)
+    && periodoOk(M221) && /revoke all on function public\.ads_mese\(date\) from public, anon;\ngrant execute on function public\.ads_mese\(date\) to authenticated;/.test(M221)
+    && /security definer set search_path to 'public'/.test(mese));
+  t('46a autoprova: senza il revoke di ads_mese_periodo la guardia 46 diventa rossa',
+    !periodoOk(M221.replace('revoke all on function public.ads_mese_periodo(date, date) from public, anon, authenticated;', '')));
+  t('46b ads_mese: cancello email_del_team (42501) prima di ogni lettura, mese da luglio 2026, mai oggi',
+    mese.indexOf('if not public.email_del_team(v_email) then') > 0 && mese.indexOf("using errcode = '42501'") < mese.indexOf('ads_mese_periodo(')
+    && /v_m < date '2026-07-01' or v_m > date_trunc\('month', v_today\)::date/.test(mese) && /v_to := least\(v_fine, v_today - 1\);/.test(mese));
+  t('46c mese intero contro mese intero, mese in corso contro gli stessi giorni del mese prima',
+    /v_intero := v_to = v_fine;/.test(mese) && /v_pto := case when v_intero then v_m - 1 else least\(v_pfrom \+ \(v_to - v_m\), v_m - 1\) end;/.test(mese));
+  t('46d fatturato dal CE (righe online di v_ce_drill_sales), ordini toccati con i filtri di Comportamento, righe senza click contate',
+    /from v_ce_drill_sales where canale = 'online' and data between p_from and p_to/.test(M221)
+    && /where b\.canale = 'online_store' and not b\.is_test and not b\.is_cancelled and b\.day between p_from and p_to/.test(M221)
+    && /'toccati', count\(\*\) filter \(where ready and \(first_src = 'paid_social' or last_src = 'paid_social'\)\)/.test(M221)
+    && /'righe_senza_click', count\(\*\) filter \(where purchases_click is null or purchase_value_click is null\)/.test(M221));
+
+  const ADSP = read('web/src/pages/Ads.tsx'), API = read('web/src/lib/adsMeseApi.ts');
+  const gate = ADSP.slice(ADSP.indexOf('export default function Ads('), ADSP.indexOf('function AdsPagina('));
+  t('47 pagina Ads dietro il login del team: AdsPagina (che legge i dati) solo a sessione presente',
+    gate.length > 200 && /if \(session === 'loading'\) return/.test(gate) && /if \(session === 'out'\) return \(/.test(gate) && /return <AdsPagina \{\.\.\.props\} \/>;/.test(gate)
+    && gate.indexOf("if (session === 'out')") < gate.indexOf('return <AdsPagina') && (ADSP.match(/<AdsPagina /g) ?? []).length === 1
+    && /csClient\.rpc\('ads_mese', \{ p_mese: mese \}\)/.test(API) && /<MeseCard \/>/.test(ADSP));
+  t('48 ROAS solo click e quota di visti n.d. se una riga non ha la parte da click (mai uno zero)',
+    /const s = p\.spesa, clickOk = p\.meta\.righe_senza_click === 0;/.test(ADSP) && /roasClick: clickOk && s > 0 \? p\.meta\.valore_click \/ s : null,/.test(ADSP)
+    && /visti: clickOk && p\.meta\.acquisti > 0 \?/.test(ADSP));
+}
+
 console.log(`\n${ok} ok, ${ko} KO`);
 process.exit(ko ? 1 : 0);

@@ -29,6 +29,10 @@
 //  freq7 restano nella label finale e nei due ritorni anticipati (C3, X7: 'errori daily N' senza causa).
 // v1.5 (2026-11-27): il giro del cron rilegge gli ultimi 7 giorni chiusi invece del solo ieri (RUN_DAYS), con lo
 //  stesso upsert idempotente su (date, ad_id): un giro saltato non lascia piu' un giorno senza spesa.
+// v1.6 (2026-12-07, migr 0221): insights chiede anche le finestre di attribuzione e ogni riga del daily porta
+//  `purchases_click` e `purchase_value_click` (acquisti da click entro 7 giorni); la differenza col totale sono gli
+//  acquisti "solo visti" (visualizzazione entro 1 giorno). Servono alla card mensile della pagina Ads (regola di Dan
+//  del 07-12: le ads si giudicano anche col ROAS dei soli click).
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
@@ -83,6 +87,24 @@ function parseActions_(arr: unknown): Record<string, number> {
   }
   return out;
 }
+// v1.6 (07-12): le stesse azioni lette da una finestra di attribuzione (action_attribution_windows), per esempio
+// '7d_click': con le finestre chieste ogni azione porta, oltre a `value` (il totale dell'impostazione delle campagne,
+// oggi 7 giorni click + 1 giorno visualizzazione), un campo per finestra. Stessa mappa e stesso massimo fra le forme.
+function parseActionsWin_(arr: unknown, win: string): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (!Array.isArray(arr)) return out;
+  for (const it of arr as Array<Record<string, unknown>>) {
+    const tipo = String(it.action_type ?? '');
+    const mapped = ACTION_MAP[tipo] ?? tipo;
+    if (!mapped) continue;
+    const v = num(it[win]);
+    if (!(mapped in out) || v > out[mapped]) out[mapped] = v;
+  }
+  return out;
+}
+// Finestre chieste a insights: il totale (`value`) resta quello dell'impostazione delle campagne, verificato il 07-12
+// sui mesi di ottobre e novembre (value = 7d_click + 1d_view per campagna, stessi acquisti salvati prima della v1.6)
+const ATTR_WINDOWS = encodeURIComponent(JSON.stringify(['7d_click', '1d_view']));
 
 // GET Meta con paginazione: token in header (A1), segue paging.next, throw su errore Meta e su troncamento (B5):
 // una pagina mancante scriverebbe un giorno parziale che l'upsert tratterebbe come completo.
@@ -178,11 +200,14 @@ Deno.serve(async (req) => {
     for (const date of dates) {
       dateInCorso = date;
       const tr = encodeURIComponent(JSON.stringify({ since: date, until: date }));
-      const url = `${GRAPH}/${AD_ACCOUNT}/insights?level=ad&time_range=${tr}&fields=${insightFields}&limit=200`;
+      const url = `${GRAPH}/${AD_ACCOUNT}/insights?level=ad&time_range=${tr}&fields=${insightFields}&action_attribution_windows=${ATTR_WINDOWS}&limit=200`;
       const ins = await metaGetAll_(token, url);
       const rows = ins.map((r) => {
         const a = parseActions_(r.actions);
         const av = parseActions_(r.action_values);
+        // v1.6: la parte da click (7 giorni) degli stessi acquisti; il resto del totale e' "solo visto" (1 giorno)
+        const aClick = parseActionsWin_(r.actions, '7d_click');
+        const avClick = parseActionsWin_(r.action_values, '7d_click');
         const thru = parseActions_(r.video_thruplay_watched_actions);
         const spend = num(r.spend);
         const purchases = a['purchases'] || 0;
@@ -198,6 +223,8 @@ Deno.serve(async (req) => {
           landing_page_views: a['landing_page_views'] || 0, view_content: a['view_content'] || 0,
           add_to_cart: a['add_to_cart'] || 0, initiate_checkout: a['initiate_checkout'] || 0, add_payment_info: a['add_payment_info'] || 0,
           purchases, purchase_value: purchaseValue,
+          // v1.6: null = riga letta prima della v1.6 (la RPC ads_mese la dichiara, mai come 0)
+          purchases_click: aClick['purchases'] || 0, purchase_value_click: avClick['purchases'] || 0,
           // v1.4: 'video_view' non e' in ACTION_MAP, parseActions_ lo tiene col suo nome. 0 sulle foto, null = riga pre-v1.4
           video_3s_views: a['video_view'] || 0, thruplays: thru['video_view'] || 0,
           cpa: purchases > 0 ? spend / purchases : null, roas: spend > 0 ? purchaseValue / spend : null,

@@ -2688,7 +2688,9 @@ CREATE TABLE IF NOT EXISTS "public"."meta_ads_creative_daily" (
     "source" "text" DEFAULT 'ads-sync'::"text",
     "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
     "video_3s_views" numeric,
-    "thruplays" numeric
+    "thruplays" numeric,
+    "purchases_click" numeric,
+    "purchase_value_click" numeric
 );
 
 
@@ -2704,6 +2706,14 @@ COMMENT ON COLUMN "public"."meta_ads_creative_daily"."video_3s_views" IS 'Visual
 
 
 COMMENT ON COLUMN "public"."meta_ads_creative_daily"."thruplays" IS 'ThruPlay (video_thruplay_watched_actions video_view). Null = riga letta prima di ads-sync v1.4.';
+
+
+
+COMMENT ON COLUMN "public"."meta_ads_creative_daily"."purchases_click" IS 'Acquisti attribuiti a un click entro 7 giorni (finestra 7d_click); il resto di purchases e'' "solo visto" (1 giorno). Null = riga letta prima di ads-sync v1.6 (migr 0221).';
+
+
+
+COMMENT ON COLUMN "public"."meta_ads_creative_daily"."purchase_value_click" IS 'Valore degli acquisti da click entro 7 giorni (action_values, finestra 7d_click). Null = riga letta prima di ads-sync v1.6 (migr 0221).';
 
 
 
