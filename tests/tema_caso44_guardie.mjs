@@ -43,7 +43,7 @@ t('11 App: Premia e Recensioni dentro un ErrorBoundary (rete per tutto il resto)
 
 console.log('\n== Salute: il numero grande e il check di ce-guard (audit 07-12) ==');
 const LIB = read('web/src/lib/api.ts'), SAL = read('web/src/pages/Salute.tsx');
-const H = pure(LIB, 'health-latest', 'type HealthRow = any;\n', '{ componiHealth, checkFermo, giorniDaLeggere, giornoPrima, contaHealth, statoHealth, CHIAVE_CE_GUARD }');
+const H = pure(LIB, 'health-latest', 'type HealthRow = any;\n', '{ componiHealth, checkFermo, quandoCheck, giorniDaLeggere, giornoPrima, contaHealth, statoHealth, CHIAVE_CE_GUARD }');
 const h = (day, k, severity, n = 0) => ({ day, k, label: k, n, severity });
 const ms = (iso) => Date.parse(iso);
 const G = H.CHIAVE_CE_GUARD;
@@ -65,13 +65,37 @@ t('18 ce-guard fermo con v_health che scrive ce_drift_live oggi: il giorno resta
 t('19 checkFermo: oggi no; ieri no fino alle 01:29 UTC e si\' dalle 01:30; l\'altro ieri si\'; nessun giorno no',
   !H.checkFermo('2026-12-07', ms('2026-12-07T23:59:00Z')) && !H.checkFermo('2026-12-06', ms('2026-12-07T01:29:00Z')) && H.checkFermo('2026-12-06', ms('2026-12-07T01:30:00Z'))
   && H.checkFermo('2026-12-05', ms('2026-12-07T00:05:00Z')) && !H.checkFermo(null, ms('2026-12-07T12:00:00Z')));
+t('19b checkFermo con l\'ora del giro e l\'orologio del server (ce-guard v15): fermo oltre 150 minuti, anche nello stesso giorno',
+  !H.checkFermo('2026-12-07', ms('2026-12-07T12:00:00Z'), '2026-12-07T11:30:02.123+00:00', ms('2026-12-07T11:59:00Z')) && !H.checkFermo('2026-12-07', ms('2026-12-07T14:01:00Z'), '2026-12-07T11:30:00Z', ms('2026-12-07T14:00:00Z'))
+  && H.checkFermo('2026-12-07', ms('2026-12-07T14:01:00Z'), '2026-12-07T11:30:00Z', ms('2026-12-07T14:00:01Z')) && H.checkFermo('2026-12-06', ms('2026-12-07T00:10:00Z'), '2026-12-06T20:30:00Z', ms('2026-12-07T00:09:00Z'))
+  && !H.checkFermo('2026-12-06', ms('2026-12-07T00:10:00Z'), '2026-12-06T23:30:00Z', ms('2026-12-07T00:09:00Z')));
+t('19b2 un telefono con l\'ora sbagliata non cambia il verdetto: tre ore avanti su un sistema sano non e\' fermo, tre ore indietro su un fermo vero lo e\'',
+  !H.checkFermo('2026-12-07', ms('2026-12-07T15:00:00Z'), '2026-12-07T11:30:00Z', ms('2026-12-07T12:00:00Z')) && H.checkFermo('2026-12-07', ms('2026-12-07T12:00:00Z'), '2026-12-07T11:30:00Z', ms('2026-12-07T15:00:00Z')));
+t('19b3 tace tutto health_log (giro e orologio del server fermi insieme): fermo dopo 6 ore sull\'orologio del telefono, non prima',
+  !H.checkFermo('2026-12-07', ms('2026-12-07T17:30:00Z'), '2026-12-07T11:30:00Z', ms('2026-12-07T11:35:00Z')) && H.checkFermo('2026-12-07', ms('2026-12-07T17:36:00Z'), '2026-12-07T11:30:00Z', ms('2026-12-07T11:35:00Z')));
+t('19b4 senza orologio del server valgono i 150 minuti del telefono; con un\'ora illeggibile o assente la regola a giorni, nei due versi',
+  H.checkFermo('2026-12-07', ms('2026-12-07T14:00:01Z'), '2026-12-07T11:30:00Z') && !H.checkFermo('2026-12-07', ms('2026-12-07T14:00:00Z'), '2026-12-07T11:30:00Z', null)
+  && ['boh', null, undefined].every((o) => !H.checkFermo('2026-12-07', ms('2026-12-07T23:00:00Z'), o) && H.checkFermo('2026-12-05', ms('2026-12-07T12:00:00Z'), o) && H.checkFermo('2026-12-06', ms('2026-12-07T01:30:00Z'), o) && !H.checkFermo('2026-12-06', ms('2026-12-07T01:29:00Z'), o))
+  && !H.checkFermo(null, ms('2026-12-07T12:00:00Z'), '2026-12-01T00:00:00Z', ms('2026-12-07T12:00:00Z')));
+t('19c componiHealth porta l\'ora del giro e usa come orologio del server la scrittura piu\' recente fra le righe',
+  (() => {
+    const righe = (ultima) => [{ ...h('2026-12-07', G, 'ok'), created_at: '2026-12-07T11:30:00Z' }, { ...h('2026-12-07', 'cs_sync', 'ok'), created_at: ultima }, h('2026-12-07', 'senza_ora', 'ok')];
+    const vivo = H.componiHealth('2026-12-07', righe('2026-12-07T11:58:00Z'), ms('2026-12-07T20:00:00Z'), '2026-12-07T11:30:00Z'), morto = H.componiHealth('2026-12-07', righe('2026-12-07T14:10:00Z'), ms('2026-12-07T14:11:00Z'), '2026-12-07T11:30:00Z');
+    return vivo.ora === '2026-12-07T11:30:00Z' && morto.fermo && morto.day === '2026-12-07' && !('created_at' in morto.rows[0]) && vivo.fermo === true /* telefono 8 ore avanti e server fermo alle 11:58: tace tutto */
+      && !H.componiHealth('2026-12-07', righe('2026-12-07T11:58:00Z'), ms('2026-12-07T15:00:00Z'), '2026-12-07T11:30:00Z').fermo;
+  })());
+t('19c2 giorno e ora del check dallo stesso istante, in ora di Roma: il giro delle 23:30 UTC del 7 e\' "8 dic, 00:30" (d\'estate 22:30 UTC = 00:30)',
+  (() => { const a = H.quandoCheck('2026-12-07', '2026-12-07T23:30:03.458241+00:00'), b = H.quandoCheck('2026-07-10', '2026-07-10T22:30:00Z'), c = H.quandoCheck('2026-12-07', '2026-12-07T19:30:00Z'), d = H.quandoCheck('2026-12-07', null), e = H.quandoCheck(null, 'boh');
+    return a.giorno === '8 dic' && a.ora === '00:30' && b.giorno === '11 lug' && b.ora === '00:30' && c.giorno === '7 dic' && c.ora === '20:30' && d.giorno === '7 dic' && d.ora === null && e.giorno === null && e.ora === null; })());
+t('19d ce-guard riscrive created_at a ogni giro (senza, l\'ora resterebbe quella del primo giro del giorno e la card direbbe "fermo" a torto)',
+  /upsert\(checks\.map\(\(c\) => \(\{ day: today, \.\.\.c, created_at: now\.toISOString\(\) \}\)\), \{ onConflict: 'day,k' \}\)/.test(read('supabase/functions/ce-guard/index.ts')));
 t('20 giorni da leggere: ultimo, quello prima e il giorno del giro (anche a cavallo di mese e anno)',
   H.giorniDaLeggere('2026-12-07', '2026-12-07').join() === '2026-12-07,2026-12-06' && H.giorniDaLeggere('2026-12-05', '2026-12-07').join() === '2026-12-07,2026-12-06,2026-12-05'
   && H.giorniDaLeggere('2026-12-07', null).join() === '2026-12-07,2026-12-06' && H.giornoPrima('2027-01-01') === '2026-12-31' && H.giornoPrima('2026-03-01') === '2026-02-28');
 t('21 fetch: giro cercato con la chiave di ce-guard, righe lette sui giorni di giorniDaLeggere, ogni lettura fallita torna `errore`',
-  /\.eq\('k', CHIAVE_CE_GUARD\)\.order\('day', \{ ascending: false \}\)\.limit\(1\)/.test(LIB) && !/\.like\('k', 'ce_%'\)/.test(LIB.slice(LIB.indexOf('export async function fetchHealthLatest')))
-  && /\.in\('day', giorniDaLeggere\(giornoCheck, giornoUltimo\)\)/.test(LIB) && (LIB.match(/if \((check|ultimo)\.error\) return vuoto\(/g) || []).length === 2
-  && /if \(error\) return vuoto\(error\.message\);\s*\n\s*return componiHealth\(giornoCheck, \(data \?\? \[\]\) as HealthRiga\[\], Date\.now\(\)\);/.test(LIB));
+  /\.select\('day,created_at'\)\.eq\('k', CHIAVE_CE_GUARD\)\.order\('day', \{ ascending: false \}\)\.limit\(1\)/.test(LIB) && !/\.like\('k', 'ce_%'\)/.test(LIB.slice(LIB.indexOf('export async function fetchHealthLatest')))
+  && /\.select\('day,k,label,n,severity,created_at'\)\.in\('day', giorniDaLeggere\(giornoCheck, giornoUltimo\)\)/.test(LIB) && (LIB.match(/if \((check|ultimo)\.error\) return vuoto\(/g) || []).length === 2
+  && /if \(error\) return vuoto\(error\.message\);\s*\n\s*return componiHealth\(giornoCheck, \(data \?\? \[\]\) as HealthRiga\[\], Date\.now\(\), ultimoGiro\?\.created_at \?\? null\);/.test(LIB));
 const hl = (day, rows, extra = {}) => ({ day, rows, fermo: false, ...extra });
 const mezzogiorno = ms('2026-12-07T12:00:00Z');
 t('22 una riga ok rimasta a ieri dopo le 07:00 UTC non e\' un ok di oggi; prima delle 07:00 si\'; rosse e arancio di ieri restano contate',
@@ -95,13 +119,14 @@ t('23 stato della card, i sette casi: mai "Tutto in ordine" senza un check vivo'
     ];
     return casi.every(([r, o, l, a]) => r.overall === o && r.label === l && r.affidabile === a);
   })());
-t('24 ore e giorni solo in UTC nel blocco (una variante in ora locale passerebbe i check su un PC in UTC)',
-  (() => { const b = LIB.slice(LIB.indexOf('// PURE:health-latest (inizio)'), LIB.indexOf('// PURE:health-latest (fine)')); return (b.match(/getUTCHours\(\) \* 60 \+ d\.getUTCMinutes\(\)/g) || []).length === 2 && !/getHours|getMinutes|toLocale|getDate\(/.test(b); })());
+t('24 nel blocco ore e giorni solo in UTC, e ogni data mostrata dichiara il fuso di Roma (una variante in ora locale passerebbe i check su un PC in UTC)',
+  (() => { const b = LIB.slice(LIB.indexOf('// PURE:health-latest (inizio)'), LIB.indexOf('// PURE:health-latest (fine)')); return (b.match(/getUTCHours\(\) \* 60 \+ d\.getUTCMinutes\(\)/g) || []).length === 2 && /MINUTI_FERMO = 150;/.test(b) && !/getHours|getMinutes|getDate\(/.test(b) && (b.match(/toLocale(Date|Time)String\(/g) || []).length === (b.match(/timeZone: 'Europe\/Rome'/g) || []).length; })());
 t('25 pagina: stato, conteggi e "vivo" vengono dalle funzioni provate qui sopra; numero, barra, legenda e i due KPI solo col check vivo',
   /const \{ bad, warn, ok, nonAggiornate \} = contaHealth\(health\.rows, adesso\);/.test(SAL) && /const \{ overall, label: overallLabel, affidabile: vivo \} = statoHealth\(health, adesso\);/.test(SAL)
   && /\{vivo && \(\s*<div className="sal-big"><span className="v">\{warn\.length \+ bad\.length\}<\/span>/.test(SAL) && /\{vivo && <>\s*<div className="ds-hbar">/.test(SAL)
   && SAL.includes("value={vivo ? `${num(ok.length)}/${num(warn.length)}/${num(bad.length)}` : '?'}") && SAL.includes("value={vivo ? num(ceBad) : '?'}") && SAL.includes("tone={!vivo ? 'accent' : ceBad > 0 ? 'red' : 'green'}")
   && (SAL.match(/\{vivo \? `[^`]*da sistemare` : overallLabel\}<\/h3>/g) || []).length === 2 && !/'Tutto in ordine'/.test(SAL) && !/health\.day \?/.test(SAL.slice(SAL.indexOf('const renderDetail') > 0 ? SAL.indexOf('const renderDetail') : 0).replace(/const healthDay = health\.day \?/, '')));
+t('26a pagina: giorno e ora del check da quandoCheck', /const \{ giorno: healthDay, ora: healthOra \} = quandoCheck\(health\.day, health\.ora\);/.test(SAL) && !/new Date\(health\.(day|ora)\)/.test(SAL));
 t('26 pagina: il check fermo si legge nella card (arancio on-dark) e nei due dettagli; le righe vecchie portano la data; i KPI non leggono piu\' v_digest_persone',
   /\{health\.fermo && <p className="note sal-fermo">/.test(SAL) && (SAL.match(/\{health\.fermo && <p className="note">Il check contabile \(ce-guard\) non gira dal/g) || []).length === 2
   && /\.scr-salute \.card\.hero \.note\.sal-fermo \{ color: var\(--warning-on-dark\); opacity: 1; \}/.test(read('web/src/styles/screens/salute.css'))

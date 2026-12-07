@@ -45,6 +45,10 @@
 // dal CE, e ritenute/diritti, che restano costo). Test `node tests/iva_fuori_ce.mjs`.
 // v13 (2026-11-20, migr 0201, CASI_APERTI 63 b): check WARN `ce_resi_shopify_mancanti` (ordini rimborsati su Shopify
 // senza reso in `returns`: la giacenza li conta ancora venduti). Test `node tests/resi_shopify_mancanti.mjs`.
+// v15 (2026-12-07, audit del caso 44, CASI_APERTI n.44 e): l'upsert in health_log manda `created_at` = ora del giro, su
+//   ogni riga ce_*. `ce_guard_letture.created_at` diventa l'ora dell'ultimo giro riuscito: la card di Salute dice "check
+//   fermo" dopo 150 minuti senza giri, non piu' solo il giorno dopo. Nessun altro cambio; il watchdog (0181) guarda gia'
+//   il cron per ce-guard e resta com'e'.
 // v14 (2026-12-07, migr 0222): check WARN `ce_packaging_taratura` (tariffa del packaging da acquisti: salto oltre il 25%
 // sul mese prima o 4 mesi senza acquisti PACKAGING). Test `node tests/packaging_tariffa.mjs`.
 import { createClient } from 'jsr:@supabase/supabase-js@2';
@@ -431,7 +435,9 @@ Deno.serve(async (req) => {
   // intero (unique) e un 504 sull'insert lasciava il giorno VUOTO, e il banner mostrava righe vecchie senza dirlo.
   // Scrittura fallita = 500 esplicito e NIENTE ntfy/ceguard_alert_state: i verdetti precedenti restano, meglio di
   // verdetti a meta'. Niente retry: e' una scrittura (Regola Ferrea 20).
-  const { error: hlErr } = await sb.from('health_log').upsert(checks.map((c) => ({ day: today, ...c })), { onConflict: 'day,k' });
+  // v15 (07-12): ogni giro riscrive created_at. Prima l'upsert non lo mandava e la riga teneva l'ora del PRIMO giro del
+  // giorno (00:30 UTC): chi legge (la card di Salute) non poteva sapere se ce-guard si era fermato a meta' giornata.
+  const { error: hlErr } = await sb.from('health_log').upsert(checks.map((c) => ({ day: today, ...c, created_at: now.toISOString() })), { onConflict: 'day,k' });
   if (hlErr) return json({ ok: false, error: 'health_log non scrivibile: ' + hlErr.message, checks }, 500);
   // chiavi ce_* di oggi non piu' nell'insieme corrente (check rinominato o tolto): pulizia controllata, non fatale.
   const { error: staleErr } = await sb.from('health_log').delete().eq('day', today).like('k', 'ce_%').not('k', 'in', `(${checks.map((c) => c.k).join(',')})`);
