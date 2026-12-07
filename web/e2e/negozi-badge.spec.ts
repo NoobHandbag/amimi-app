@@ -124,7 +124,7 @@ test('ogni 5 minuti a scheda visibile; da nascosta niente', async ({ page }) => 
 });
 
 // Dal 2026-12-07 tutta l'app sta dietro il login del team: senza sessione c'e' solo il login, nessuna barra e nessuna lettura
-test('senza login: solo la schermata del login del team, nessuna richiesta', async ({ page }) => {
+test('senza login niente richieste: solo la schermata del login del team', async ({ page }) => {
   const stato: Stato = { head: 0, outreach: 2, inbound: 1 };
   const r = await apri(page, stato, { senzaSessione: true });
   await expect(page.getByRole('button', { name: 'Accedi con Google' })).toBeVisible();
