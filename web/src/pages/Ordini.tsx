@@ -256,6 +256,13 @@ function SupplierDetail({ sup, pin, chi, onBack, onAdd, reload, openByCodice }: 
 }
 
 // PURE:ordini-totale (inizio)
+// Righe aperte di un fornitore. Una riga a quantita' da definire (wip) non ha un numero: fuori dalla somma, come nel
+// dettaglio dove mostra "?"; `contate` dice quante righe aperte hanno una quantita'.
+function contaAperte(lines: { completo?: boolean | null; wip?: boolean | null; mancano?: number | string | null }[]) {
+  const aperte = lines.filter((l) => !l.completo);
+  const contate = aperte.filter((l) => !l.wip);
+  return { aperte: aperte.length, contate: contate.length, wip: aperte.length - contate.length, pezzi: contate.reduce((s, l) => s + Number(l.mancano || 0), 0) };
+}
 // Totale della card scura "Pezzi in arrivo": somma dei pezzi delle righe aperte con una quantita'. Se tutte le righe
 // aperte sono a quantita' da definire non c'e' un numero da mostrare (contate = 0): la card mette "?", mai uno zero.
 function totaleInArrivo(aperti: { pezzi: number; contate: number; wip: number }[]) {
@@ -307,10 +314,7 @@ export default function Ordini({ pin, chi, initial, onMateriali }: { pin: string
     const m = new Map<string, OrdLine[]>();
     for (const g of grp) { const k = g.fornitore ?? '—'; const a = m.get(k) ?? []; a.push(...g.righe); m.set(k, a); }
     return [...m.entries()].map(([fornitore, lines]) => {
-      const aperte = lines.filter((l) => !l.completo);
-      // una riga a quantita' da definire (wip) non ha un numero: fuori dalla somma, come nel dettaglio dove mostra "?"
-      const contate = aperte.filter((l) => !l.wip);
-      return { fornitore, lines, aperte: aperte.length, contate: contate.length, wip: aperte.length - contate.length, pezzi: contate.reduce((s, l) => s + Number(l.mancano || 0), 0) };
+      return { fornitore, lines, ...contaAperte(lines) };
     }).sort((a, b) => b.aperte - a.aperte || a.fornitore.localeCompare(b.fornitore));
   }, [grp]);
 
