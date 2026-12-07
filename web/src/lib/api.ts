@@ -777,6 +777,25 @@ export async function fetchDrillExpense(ceLine: string, month: number, amimiOnly
   return ((data ?? []) as DrillExp[]).map((r) => ({ ...r, costo: Number(r.costo) })).sort((a, b) => a.costo - b.costo);
 }
 
+export type PackagingTariffa = {
+  year: number; month: number; pezzi: number; acquisti_12m: number; pezzi_12m: number;
+  tariffa_base: number; margine: number; tariffa: number; in_uso: boolean;
+};
+/** Tariffa del packaging del mese (migr 0222): acquisti PACKAGING 12 mesi / pezzi 12 mesi x margine, in uso dal 2026-07. */
+export async function fetchPackagingTariffa(month: number): Promise<PackagingTariffa | null> {
+  const { data, error } = await supabase.from('v_ce_packaging_tariffa')
+    .select('year,month,pezzi,acquisti_12m,pezzi_12m,tariffa_base,margine,tariffa,in_uso')
+    .eq('year', nowYear()).eq('month', month).maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!data) return null;
+  const r = data as Record<string, unknown>;
+  return {
+    year: Number(r.year), month: Number(r.month), pezzi: Number(r.pezzi) || 0, acquisti_12m: Number(r.acquisti_12m) || 0,
+    pezzi_12m: Number(r.pezzi_12m) || 0, tariffa_base: Number(r.tariffa_base) || 0, margine: Number(r.margine) || 0,
+    tariffa: Number(r.tariffa) || 0, in_uso: r.in_uso === true,
+  };
+}
+
 export type DrillCogs = { codice: string; item: string | null; variant: string | null; canale: string; qty: number; costo: number };
 /** COGS per codice (aggregato dalle righe di venduto). includeGift = scope Totale. */
 export async function fetchDrillCogs(month: number, includeGift: boolean): Promise<DrillCogs[]> {
