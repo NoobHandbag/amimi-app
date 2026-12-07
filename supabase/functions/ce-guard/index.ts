@@ -45,6 +45,8 @@
 // dal CE, e ritenute/diritti, che restano costo). Test `node tests/iva_fuori_ce.mjs`.
 // v13 (2026-11-20, migr 0201, CASI_APERTI 63 b): check WARN `ce_resi_shopify_mancanti` (ordini rimborsati su Shopify
 // senza reso in `returns`: la giacenza li conta ancora venduti). Test `node tests/resi_shopify_mancanti.mjs`.
+// v14 (2026-12-07, migr 0221): check WARN `ce_packaging_taratura` (tariffa del packaging da acquisti: salto oltre il 25%
+// sul mese prima o 4 mesi senza acquisti PACKAGING). Test `node tests/packaging_tariffa.mjs`.
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 import { APP_URL, canaleEffettivo, consegnaAvviso, inviaPush } from '../_shared/push.ts';
 import type { Canale, EsitoPush } from '../_shared/push.ts';
@@ -382,6 +384,24 @@ Deno.serve(async (req) => {
     'Ordini Shopify rimborsati senza reso registrato (la giacenza li conta venduti): '
       + (nResi ? (resiMancanti ?? []).slice(0, 10).map((r: { order_id: string }) => r.order_id).join(', ') + (nResi > 10 ? ` e altri ${nResi - 10}` : '') : 'nessuno'),
     nResi, 'warn');
+  // 11-quinquies) TARATURA DEL PACKAGING (v14, migr 0221, decisione di Dan del 07-12): dal 2026-07 il packaging del CE e'
+  // tariffa a pezzo = acquisti PACKAGING degli ultimi 12 mesi / pezzi x 1,25. Si guarda l'ultimo mese FINITO in uso:
+  // tariffa mossa di oltre il 25% sul mese prima (una spesa sbagliata in PACKAGING, o un grosso ordine di scorta da
+  // guardare) oppure 4 o piu' mesi senza acquisti PACKAGING (il packaging finisce in altre categorie e la tariffa si
+  // svuota). WARN: il CE non e' sbagliato di un euro preciso, va guardato.
+  const chiaveMese = YEAR * 12 + (now.getUTCMonth() + 1);
+  const { data: tarRows } = read('v_ce_packaging_tariffa', await sb.from('v_ce_packaging_tariffa')
+    .select('year, month, tariffa, variazione_tariffa, mesi_senza_acquisti').eq('in_uso', true)
+    .order('year', { ascending: false }).order('month', { ascending: false }).limit(3));
+  const tarUlt = (tarRows ?? []).find((r: { year: number; month: number }) => N(r.year) * 12 + N(r.month) < chiaveMese);
+  const tarProblemi: string[] = [];
+  if (tarUlt && Math.abs(N(tarUlt.variazione_tariffa)) > 0.25) tarProblemi.push(`tariffa ${tarUlt.tariffa} a pezzo, ${Math.round(N(tarUlt.variazione_tariffa) * 100)}% sul mese prima`);
+  if (tarUlt && N(tarUlt.mesi_senza_acquisti) >= 4) tarProblemi.push(`${N(tarUlt.mesi_senza_acquisti)} mesi senza acquisti PACKAGING`);
+  add('ce_packaging_taratura',
+    'Packaging del CE (acquisti 12 mesi / pezzi x 1,25): ' + (tarUlt
+      ? `${tarUlt.year}-${tarUlt.month} ` + (tarProblemi.length ? tarProblemi.join('; ') : `tariffa ${tarUlt.tariffa} a pezzo, stabile`)
+      : 'nessun mese finito con la tariffa in uso'),
+    tarProblemi.length, 'warn');
   // righe di VENDITA con periodo NULL/invalido: sarebbero invisibili al CE (che raggruppa per year/month), lo
   // stesso rischio dal lato ricavi. v_vendite_orfane conta le righe scoperte su shopify/qromo/gift/b2b.
   const { data: orf } = read('v_vendite_orfane', await sb.from('v_vendite_orfane').select('*').single());

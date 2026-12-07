@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  fetchCeGrid, fetchDrillExpense, fetchDrillCogs, fetchDrillSales, shopifyOrderUrl,
+  fetchCeGrid, fetchDrillExpense, fetchDrillCogs, fetchDrillSales, fetchPackagingTariffa, shopifyOrderUrl,
 } from '../lib/api';
-import type { CeFull, DrillExp, DrillCogs, DrillSale } from '../lib/api';
+import type { CeFull, DrillExp, DrillCogs, DrillSale, PackagingTariffa } from '../lib/api';
 import { nowMonth } from '../lib/helpers';
 import ExportBtn from '../components/ExportBtn';
 import PrintBtn from '../components/PrintBtn';
@@ -142,6 +142,9 @@ export default function CeDetail({ onBack }: { onBack?: () => void }) {
         setDrill({ ...base, loading: false, saleRows: r, field: row.src.field, note: row.src.field === 'commissioni' ? 'Commissioni di pagamento per ordine online.' : row.src.field === 'refund' ? 'Rimborsi Shopify del mese (netto IVA nel CE). Eventuali resi POS/Qromo e rettifiche manuali non sono qui.' : 'Ordini e scontrini che sommano a questa voce.' });
       } else if (row.src.type === 'sub') {
         setDrill({ ...base, loading: false, kind: 'sub' });
+      } else if (row.k === 'packaging') {
+        const t = await fetchPackagingTariffa(month);
+        setDrill({ ...base, loading: false, kind: 'formula', note: packagingNote(t, amount) });
       } else {
         setDrill({ ...base, loading: false, kind: 'formula', note: formulaNote(row.k, rec) });
       }
@@ -150,8 +153,16 @@ export default function CeDetail({ onBack }: { onBack?: () => void }) {
     }
   }
 
+  // packaging (migr 0221): dal luglio 2026 tariffa dagli acquisti con il 25% di margine di prudenza, prima la formula vecchia
+  function packagingNote(t: PackagingTariffa | null, amount: number): string {
+    if (!t || !t.in_uso || !t.tariffa) return 'Formula, non righe di spesa: 3,71 € × pezzi (online + offline) + 1 € a ordine online (regola fino a giugno 2026, mesi chiusi).';
+    const dec = (n: number) => n.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const margineMese = Math.abs(amount) * (1 - t.tariffa_base / t.tariffa);
+    return `Tariffa, non righe di spesa: ${dec(t.tariffa)} € a pezzo = acquisti packaging degli ultimi 12 mesi (${dec(t.acquisti_12m)} €) / pezzi venduti negli stessi mesi (${num(t.pezzi_12m)}) = ${dec(t.tariffa_base)} €, più il ${Math.round((t.margine - 1) * 100)}% di margine di prudenza. `
+      + `Nel mese il margine vale ${dec(margineMese)} € di questa voce. Si ricalcola quando si caricano le spese del mese.`;
+  }
+
   function formulaNote(k: string, rec?: CeFull): string {
-    if (k === 'packaging') return 'Formula, non righe di spesa: 3,71 € × pezzi (online + offline) + 1 € a ordine online. Scala sui pezzi venduti del mese.';
     if (k === 'compenso_soci') {
       const r = rec;
       const base = r ? `Base del mese ${eur(r.base_compenso_soci)}, compenso ${eur(r.compenso_soci)}. ` : '';
