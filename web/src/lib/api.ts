@@ -1,5 +1,5 @@
 import { supabase } from './supabase';
-import { nowYear } from './helpers';
+import { nowYear, leggiTutto } from './helpers';
 import type { Evento } from './villaggio/paillettes';
 
 const FN = (import.meta.env.VITE_SUPABASE_URL as string) + '/functions/v1/write-api';
@@ -876,10 +876,12 @@ export type MargOrdine = {
   margine_noto: boolean;
 };
 const MO_NUM = ['pezzi', 'ricavo_lordo', 'sconto', 'ricavo_netto', 'cogs', 'commissioni', 'packaging', 'spedizione_incassata', 'rimborso', 'margine_contribuzione', 'margine_pct', 'month', 'year'];
+// A pagine (Regola 20 b, leggiTutto): al 07-12 gli ordini del 2026 erano 1.314 e senza range i 314 piu' vecchi sparivano
 export async function fetchMargineOrdini(): Promise<MargOrdine[]> {
-  const { data, error } = await supabase.from('v_margine_ordine').select('*').eq('year', nowYear()).order('created_at_shop', { ascending: false });
-  if (error) throw new Error(error.message);
-  return ((data ?? []) as MargOrdine[]).map((r) => ({ ...numify(r, MO_NUM), margine_noto: r.margine_contribuzione != null }));
+  const anno = nowYear();
+  const righe = await leggiTutto<MargOrdine>((from, to) => supabase.from('v_margine_ordine').select('*').eq('year', anno)
+    .order('created_at_shop', { ascending: false }).order('order_id').range(from, to), (r) => String(r.order_id));
+  return righe.map((r) => ({ ...numify(r, MO_NUM), margine_noto: r.margine_contribuzione != null }));
 }
 
 export type MargSku = {
@@ -888,23 +890,28 @@ export type MargSku = {
   margine_contribuzione: number; margine_pct: number; pezzi_in_ordini_rimborsati: number;
 };
 const MS_NUM = ['pezzi', 'ricavo_lordo', 'sconto', 'ricavo_netto', 'cogs', 'commissioni', 'packaging', 'margine_contribuzione', 'margine_pct', 'pezzi_in_ordini_rimborsati', 'month', 'year'];
+// A pagine come gli ordini: 702 righe al 07-12 (codice x mese x canale), una per riga nuova che si vende
 export async function fetchMargineSku(): Promise<MargSku[]> {
-  const { data, error } = await supabase.from('v_margine_sku').select('*').eq('year', nowYear());
-  if (error) throw new Error(error.message);
-  return ((data ?? []) as MargSku[]).map((r) => numify(r, MS_NUM));
+  const anno = nowYear();
+  const righe = await leggiTutto<MargSku>((from, to) => supabase.from('v_margine_sku').select('*').eq('year', anno)
+    .order('month').order('codice_norm').order('canale').range(from, to), (r) => `${r.month}|${r.codice_norm}|${r.canale}`);
+  return righe.map((r) => numify(r, MS_NUM));
 }
 
 export type ClienteRfm = { email: string; primo_ordine: string | null; ultimo_ordine: string | null; recency_giorni: number; frequency: number; monetary: number; aov: number; segmento: string };
+// A pagine (Regola 20 b, leggiTutto): al 07-12 le email erano 1.217 e la lettura senza range si fermava a 1.000, coi
+// segmenti e l'export CSV per Klaviyo. Pagine per email (la chiave della vista, non cambia fra una pagina e l'altra);
+// l'ordine per spesa si fa qui, dopo aver letto tutto: una spesa che cambia fra due pagine non fa saltare nessuno.
 export async function fetchClientiRfm(): Promise<ClienteRfm[]> {
-  const { data, error } = await supabase.from('v_clienti_rfm').select('*').order('monetary', { ascending: false });
-  if (error) throw new Error(error.message);
-  return ((data ?? []) as ClienteRfm[]).map((r) => numify(r, ['recency_giorni', 'frequency', 'monetary', 'aov']));
+  const righe = await leggiTutto<ClienteRfm>((from, to) => supabase.from('v_clienti_rfm').select('*').order('email').range(from, to), (r) => r.email);
+  return righe.map((r) => numify(r, ['recency_giorni', 'frequency', 'monetary', 'aov']))
+    .sort((a, b) => b.monetary - a.monetary || (a.email < b.email ? -1 : a.email > b.email ? 1 : 0));
 }
 export type Coorte = { coorte: string; maturita_giorni: number; clienti: number; ricomprato_30gg: number; ricomprato_60gg: number; ricomprato_90gg: number; netto_medio_cliente: number };
 export async function fetchCoorti(): Promise<Coorte[]> {
-  const { data, error } = await supabase.from('v_clienti_coorti').select('*').order('coorte');
-  if (error) throw new Error(error.message);
-  return ((data ?? []) as Coorte[]).map((r) => numify(r, ['maturita_giorni', 'clienti', 'ricomprato_30gg', 'ricomprato_60gg', 'ricomprato_90gg', 'netto_medio_cliente']));
+  // 29 righe al 07-12 (una per mese di primo ordine): stesso helper, cosi' nessuna lettura della pagina Clienti ha il tetto
+  const righe = await leggiTutto<Coorte>((from, to) => supabase.from('v_clienti_coorti').select('*').order('coorte').range(from, to), (r) => String(r.coorte));
+  return righe.map((r) => numify(r, ['maturita_giorni', 'clienti', 'ricomprato_30gg', 'ricomprato_60gg', 'ricomprato_90gg', 'netto_medio_cliente']));
 }
 
 export type SpedEcc = { ldv: string | null; order_name: string | null; stato_tws: string | null; stato_raw: string | null; shipped_date: string | null; seen_delivered_at: string | null; updated_at: string | null; customer_name: string | null; data_ordine: string | null; classe: string };
