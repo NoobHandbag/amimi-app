@@ -212,6 +212,17 @@ t('validazione dalla lib pura (importata)', /import \{[^}]*validaClienteStorico,
 t('versione v32 dichiarata in testa', /\/\/ v32 \(2026-12-07, migr 0224\)/.test(WAPI.slice(0, 4000)));
 t('regex dell\'hash: 64 esadecimali minuscoli', STORICO_HASH_RE.source === '^[0-9a-f]{64}$');
 
+console.log('\n== migrazione 0225: accende il flag e basta ==');
+const M225 = read('supabase/migrations/0225_storico_flag_acceso.sql');
+const S225 = noSql(M225);
+const scritture225 = [...S225.matchAll(/\b(insert into|update|delete from|alter|create|drop|grant|revoke|truncate)\s+(?:public\.)?([a-z0-9_]+)/g)].map((m) => `${m[1]} ${m[2]}`);
+t('scrive solo il flag e la riga di change_log', JSON.stringify(scritture225) === JSON.stringify(['update app_flags', 'insert into change_log']), scritture225.join(','));
+t('accende solo clienti_storico_enabled, e solo se era spento e i dati sono quelli caricati',
+  /update public\.app_flags set value = 'true' where key = 'clienti_storico_enabled';/.test(S225)
+  && /\(select count\(\*\) from public\.clienti_storico\) <> 1251 or \(select count\(\*\) from public\.ce_storico\) <> 252/.test(S225)
+  && /is distinct from 'false' then/.test(S225));
+t('nessun hash ne\' email nella 0225', !/\b[0-9a-f]{64}\b/.test(M225) && !/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/i.test(M225));
+
 console.log('\n== ask-data v10 ==');
 t('lo schema nomina v_ce_anno_prima con le sue colonne', /- v_ce_anno_prima\(year, month, voce, valore, fonte, anno_prima, fonte_anno_prima, delta, delta_pct, mese_in_corso, confronto_parziale\)/.test(ASK));
 t('dice che il confronto parziale non si calcola (B1)', /confronto_parziale = true[^\n]*has delta NULL: say the comparison is not available, never compute one/.test(ASK));
