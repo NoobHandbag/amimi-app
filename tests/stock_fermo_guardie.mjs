@@ -99,7 +99,7 @@ const VF190 = vistaFermo(M190);
 // 09-11 (0191, notifica dei pezzi fermi): un'altra migrazione puo' NOMINARE la vista (la 0191 ne controlla il privilegio),
 // non ridefinirla o cambiarne i privilegi
 t('1 migrazioni 0190 e 0203 presenti e uniche a definire v_stock_fermo o a cambiarne i privilegi', M190.length > 0 && M203.length > 0
-  && nomi.filter((n) => n !== '0190_stock_fermo.sql' && n !== '0203_stock_fermo_solo_problemi.sql' && /(create\s+(or\s+replace\s+)?view|drop\s+view|alter\s+view|grant|revoke)[^;]*v_stock_fermo/i.test(noComments(read(MIG + n)))).length === 0);
+  && nomi.filter((n) => n !== '0190_stock_fermo.sql' && n !== '0203_stock_fermo_solo_problemi.sql' && /(create\s+(or\s+replace\s+)?view|drop\s+view|alter\s+view)\s+(if\s+exists\s+)?(public\.)?v_stock_fermo\b|\bdrop\s+view\b[^;]*\bv_stock_fermo\b|\b(grant|revoke)\b[^;]*\bon\b[^;]*\bv_stock_fermo\b/i.test(noComments(read(MIG + n)))).length === 0);
 t('2 criteri (0203): disponibili > 0, nessuna riga attiva fresca (2 ore), non_product e esclusi fuori, 30 giorni dal pezzo piu\' vecchio', criteri(VF, 30), flat(VF).slice(-300));
 t('2b la 0190 resta com\'era (3 giorni, nessuna esclusione): la storia non si riscrive', criteri(VF190, 3));
 t('2c fra 0190 e 0203 la vista cambia solo per l\'esclusione e la soglia', flat(VF) === flat(VF190).replace('and (f.fermo_dal is null or f.fermo_dal <= f.oggi - 3);', ESCLUSI + ' and (f.fermo_dal is null or f.fermo_dal <= f.oggi - 30);'));
