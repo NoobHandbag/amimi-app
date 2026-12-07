@@ -72,12 +72,18 @@ export async function fetchPremiaDashboard(days: number): Promise<PremiaDash> {
 // Caso 44 (a): una risposta senza un pezzo (es. senza `health`) faceva lanciare la pagina e cadere l'app intera. Niente
 // valori di default: una lista vuota direbbe "Tutto in ordine" o "flag spento" su un dato che non c'e' (Regola 20a).
 // Si ferma con un errore che dice cosa manca; la pagina lo mostra al posto dei numeri.
+// PURE:premia-forma (inizio)
 const LISTE: (keyof PremiaDash)[] = ['health', 'kpi_daily', 'pool', 'uplift', 'elementi'];
 const OGGETTI: (keyof PremiaDash)[] = ['flags', 'members', 'visitatori', 'second', 'amica12', 'vendite', 'funnel'];
+const eOggetto = (x: unknown) => !!x && typeof x === 'object' && !Array.isArray(x);
 export function controllaPremiaDash(data: unknown): PremiaDash {
-  if (!data || typeof data !== 'object') throw new Error('Dati di Premia non leggibili: risposta vuota.');
+  if (!eOggetto(data)) throw new Error('Dati di Premia non leggibili: risposta vuota.');
   const d = data as Record<string, unknown>;
-  const mancano = [...LISTE.filter((k) => !Array.isArray(d[k])), ...OGGETTI.filter((k) => !d[k] || typeof d[k] !== 'object')];
+  // una lista al posto di un oggetto (o il contrario) non passa: `typeof [] === 'object'`
+  const mancano: string[] = [...LISTE.filter((k) => !Array.isArray(d[k])), ...OGGETTI.filter((k) => !eOggetto(d[k]))];
+  // le righe della salute si ordinano per severity e k: una riga senza i due campi lancerebbe nella pagina
+  if (Array.isArray(d.health) && d.health.some((h) => !eOggetto(h) || typeof (h as Record<string, unknown>).k !== 'string' || typeof (h as Record<string, unknown>).severity !== 'string')) mancano.push('health (righe)');
   if (mancano.length) throw new Error(`Dati di Premia incompleti: manca ${mancano.join(', ')}.`);
   return data as PremiaDash;
 }
+// PURE:premia-forma (fine)

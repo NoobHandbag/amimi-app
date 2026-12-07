@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import {
-  fetchMovimenti14gg, fetchOpsFlags, fetchHealthLatest, fetchOpsExtra,
+  fetchMovimenti14gg, fetchOpsFlags, fetchHealthLatest, contaHealth, fetchOpsExtra,
   fetchDigestPersone, fetchDigestVersioni, fetchDigestOrdini, fetchDigestPulizia, fetchDigestSpese, fetchDigestLogAttori,
   fetchExpensesReview, fetchFreschezza, fetchSpedizioniEccezioni, fetchEvasione, fetchSpediti14,
 } from '../lib/api';
-import type { Movimenti, OpsFlags, HealthRow, DigestPersone, DigestOrdine, DigestPulizia, DigestSpesa, DigestAttore, Freschezza, SpedEcc, Evasione } from '../lib/api';
+import type { Movimenti, OpsFlags, HealthLatest, DigestPersone, DigestOrdine, DigestPulizia, DigestSpesa, DigestAttore, Freschezza, SpedEcc, Evasione } from '../lib/api';
 import { nowMonth, nowYear } from '../lib/helpers';
 import ActivityFeed from '../components/ActivityFeed';
 import Icon from '../components/Icon';
@@ -95,7 +95,7 @@ export default function Salute({ onBack, chi, go, pin }: { onBack?: () => void; 
   const [m, setM] = useState<Movimenti | null>(null);
   const [speseReview, setSpeseReview] = useState(0);
   const [flags, setFlags] = useState<OpsFlags | null>(null);
-  const [health, setHealth] = useState<{ day: string | null; rows: HealthRow[] }>({ day: null, rows: [] });
+  const [health, setHealth] = useState<HealthLatest>({ day: null, rows: [], fermo: false });
   const [extra, setExtra] = useState<{ lastQromo: string | null; unfulfilledRecent: number } | null>(null);
   const [d, setD] = useState<DigestPersone | null>(null);
   const [migr, setMigr] = useState<number | null>(null);
@@ -139,12 +139,12 @@ export default function Salute({ onBack, chi, go, pin }: { onBack?: () => void; 
   if (err) return <div className="screen scr-salute"><AppBar title={<>Salute &amp; Movimenti</>} onBack={onBack} /><div className="card err">Errore: {err}</div></div>;
   if (!m || !d) return null;
 
-  const bad = health.rows.filter((r) => r.severity === 'bad' || r.severity === 'error');
-  const warn = health.rows.filter((r) => r.severity === 'warn');
-  const ok = health.rows.filter((r) => r.severity === 'ok');
+  const { bad, warn, ok } = contaHealth(health.rows);
   const alerts = [...bad, ...warn];
-  const overall = bad.length ? 'bad' : warn.length ? 'warn' : 'ok';
-  const overallLabel = overall === 'bad' ? 'Da sistemare' : overall === 'warn' ? 'Da tenere d’occhio' : 'Tutto in ordine';
+  // senza un giro di ce-guard letto (nessuna riga, o lettura fallita) lo stato non si sa; con ce-guard fermo le righe
+  // sono vecchie: in nessuno dei due casi la card dice "Tutto in ordine" (Regola 20a)
+  const overall = !health.day ? 'nd' : bad.length ? 'bad' : warn.length || health.fermo ? 'warn' : 'ok';
+  const overallLabel = health.errore ? 'check non leggibile' : !health.day ? 'nessun check letto' : overall === 'bad' ? 'Da sistemare' : warn.length ? 'Da tenere d’occhio' : health.fermo ? 'check fermo' : 'Tutto in ordine';
 
   const totCh = (m.on_lordo14 + m.off_lordo14) || 1;
   const qromoDays = extra?.lastQromo ? Math.round((Date.now() - new Date(extra.lastQromo).getTime()) / 86400000) : null;
@@ -152,6 +152,8 @@ export default function Salute({ onBack, chi, go, pin }: { onBack?: () => void; 
 
   const healthSorted = [...health.rows].sort((a, b) => sevRank(a.severity) - sevRank(b.severity) || a.k.localeCompare(b.k));
   const ceRows = healthSorted.filter((r) => /^ce_/.test(r.k) || r.k === 'period_mismatch');
+  // i KPI di Dan contano dalle stesse righe della card (prima da v_digest_persone, che legge solo l'ultimo giorno)
+  const ceBad = ceRows.filter((r) => r.severity === 'bad' || r.severity === 'error').length;
   const aperti = extra?.unfulfilledRecent ?? 0;
   const evCur = evas.find((e) => e.year === nowYear() && e.month === nowMonth()) ?? evas[evas.length - 1];
 
@@ -225,14 +227,14 @@ export default function Salute({ onBack, chi, go, pin }: { onBack?: () => void; 
           <p className="note">Le migrazioni sono contate dal vivo dal database. Le versioni delle edge function sono un riferimento aggiornato al rilascio (08-07-2026), non stanno nel database.</p></>
       );
       case 'd_health': return (
-        <><h3>Salute sistema — {num(d.dan_health_ok)} ok · {num(d.dan_health_warn)} avvisi · {num(d.dan_health_bad)} da sistemare</h3>
+        <><h3>Salute sistema — {health.day ? `${num(ok.length)} ok · ${num(warn.length)} avvisi · ${num(bad.length)} da sistemare` : 'nessun check letto'}</h3>
           <ul className="sal-dots">
             {healthSorted.map((r) => (<li key={r.k} style={sevDot(r.severity)}>{r.label}{r.n ? <strong> ({num(r.n)})</strong> : null}</li>))}
           </ul>
           <p className="note">Semaforo dal giro giornaliero di ce-guard (health_log).{healthDay ? ` Ultimo check ${healthDay}.` : ''}</p></>
       );
       case 'd_ce': return (
-        <><h3>Riconciliazioni CE — {num(d.dan_ce_bad)} da sistemare</h3>
+        <><h3>Riconciliazioni CE — {health.day ? `${num(ceBad)} da sistemare` : 'nessun check letto'}</h3>
           <ul className="sal-dots">
             {ceRows.map((r) => (<li key={r.k} style={sevDot(r.severity)}>{r.label}{r.n ? <strong> ({num(r.n)})</strong> : null}</li>))}
           </ul>
@@ -259,6 +261,7 @@ export default function Salute({ onBack, chi, go, pin }: { onBack?: () => void; 
         {health.day && (
           <div className="sal-big"><span className="v">{warn.length + bad.length}</span><span className="l">{warn.length + bad.length === 1 ? 'voce da guardare' : 'voci da guardare'}</span></div>
         )}
+        {health.day && <>
         <div className="ds-hbar">
           <div className="ok" style={{ flex: ok.length || 0.001 }} />
           <div className="warn" style={{ flex: warn.length || 0.001 }} />
@@ -269,6 +272,7 @@ export default function Salute({ onBack, chi, go, pin }: { onBack?: () => void; 
           <span><i style={{ background: 'var(--warning)' }} />{warn.length} avvisi</span>
           <span><i style={{ background: 'var(--negative)' }} />{bad.length} da sistemare</span>
         </div>
+        </>}
         {alerts.length > 0 && (
           <ul className="sal-dots sal-alerts">
             {alerts.map((r) => (
@@ -276,7 +280,9 @@ export default function Salute({ onBack, chi, go, pin }: { onBack?: () => void; 
             ))}
           </ul>
         )}
-        {!health.day && <p className="note">Nessun dato health_log disponibile.</p>}
+        {health.fermo && <p className="note sal-fermo">Il check contabile (ce-guard) non gira dal {healthDay}: le sue righe sono di allora.</p>}
+        {health.errore ? <p className="note sal-fermo">Non riesco a leggere il check: {health.errore}</p>
+          : !health.day && <p className="note">Nessun dato health_log disponibile.</p>}
       </section>
 
       {/* Freschezza delle fonti (audit 06-09): un numero vale quanto la data del suo ultimo aggiornamento */}
@@ -335,8 +341,8 @@ export default function Salute({ onBack, chi, go, pin }: { onBack?: () => void; 
           {persona === 'Dan' && <>
             <DKpi id="d_log" open={open} setOpen={setOpen} value={num(d.dan_log14)} label="Log totali" sub={`${num(d.dan_attori14)} attori`} tone="accent" />
             <DKpi id="d_ver" open={open} setOpen={setOpen} value={<>{num(migr ?? 0)}<span style={{ fontSize: 14 }}> +{EDGE_FUNCTIONS.length}</span></>} label="Versioni rilasciate" sub="migrazioni + edge fn" tone="accent" />
-            <DKpi id="d_health" open={open} setOpen={setOpen} value={`${num(d.dan_health_ok)}/${num(d.dan_health_warn)}/${num(d.dan_health_bad)}`} label="Salute sistema" sub="ok / avvisi / rossi" tone="accent" />
-            <DKpi id="d_ce" open={open} setOpen={setOpen} value={num(d.dan_ce_bad)} label="Riconciliazioni CE" sub="da sistemare" tone={d.dan_ce_bad > 0 ? 'red' : 'green'} />
+            <DKpi id="d_health" open={open} setOpen={setOpen} value={health.day ? `${num(ok.length)}/${num(warn.length)}/${num(bad.length)}` : '—'} label="Salute sistema" sub="ok / avvisi / rossi" tone="accent" />
+            <DKpi id="d_ce" open={open} setOpen={setOpen} value={health.day ? num(ceBad) : '—'} label="Riconciliazioni CE" sub="da sistemare" tone={!health.day ? 'accent' : ceBad > 0 ? 'red' : 'green'} />
           </>}
         </div>
         {open && <div className="drill">{drill()}</div>}

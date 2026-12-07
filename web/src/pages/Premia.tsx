@@ -162,8 +162,9 @@ export default function Premia({ onBack, soloModerazione = false }: { onBack: ()
   // ---- salute ----
   const health = [...d.health].sort((a, b) => sevRank(a.severity) - sevRank(b.severity) || a.k.localeCompare(b.k));
   const worst = health.length ? health[0].severity : 'ok';
-  const overall = worst === 'bad' || worst === 'error' ? 'error' : worst === 'warn' ? 'warn' : 'ok';
-  const overallLabel = overall === 'error' ? 'Da sistemare' : overall === 'warn' ? 'Da tenere d’occhio' : 'Tutto in ordine';
+  // nessuna riga = il controllo di Premia non ha scritto niente di recente: lo stato non si sa, mai "Tutto in ordine" (Regola 20a)
+  const overall = !health.length ? 'nd' : worst === 'bad' || worst === 'error' ? 'error' : worst === 'warn' ? 'warn' : 'ok';
+  const overallLabel = overall === 'nd' ? 'nessun controllo recente' : overall === 'error' ? 'Da sistemare' : overall === 'warn' ? 'Da tenere d’occhio' : 'Tutto in ordine';
   const oggi = d.to;
   const rigaSalute = (h: HealthItem) => (
     <li key={h.k} className={'pre-hrow sev-' + (SEV_CLS[h.severity] ?? 'nd')}>
@@ -198,7 +199,7 @@ export default function Premia({ onBack, soloModerazione = false }: { onBack: ()
       <p className="note" style={{ marginTop: 0 }}>Qui sotto, dal {fmtDay(d.from)} al {fmtDay(d.to)}: numeri aggregati, nessun dato personale.</p>
 
       <section className="card">
-        <h2>Salute <span className={'ds-pill ' + SEV_CLS[overall]}>{overallLabel}</span></h2>
+        <h2>Salute <span className={'ds-pill ' + (SEV_CLS[overall] ?? 'nd')}>{overallLabel}</span></h2>
         <ul className="pre-hlist" role="list">{health.map(rigaSalute)}</ul>
         <div className="pillrow">
           {FLAG_NOME.map(([key, label]) => {
