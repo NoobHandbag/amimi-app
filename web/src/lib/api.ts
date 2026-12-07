@@ -1,6 +1,6 @@
 import { supabase } from './supabase';
 import { authHeaders } from './csClient';
-import { nowYear } from './helpers';
+import { nowYear, leggiTutto } from './helpers';
 import type { Evento } from './villaggio/paillettes';
 
 const FN = (import.meta.env.VITE_SUPABASE_URL as string) + '/functions/v1/write-api';
@@ -582,15 +582,77 @@ export async function fetchOpsFlags(): Promise<OpsFlags> {
   return { write: b(r.shopify_write_enabled), autopush: b(r.shopify_autopush_enabled), hold_raises: b(r.shopify_hold_raises), expose_buffer: Number(r.shopify_expose_buffer ?? 0), ai_enabled: b(r.ai_enabled) };
 }
 
-export type HealthRow = { k: string; label: string; n: number; severity: string };
-export async function fetchHealthLatest(): Promise<{ day: string | null; rows: HealthRow[] }> {
-  const last = await supabase.from('health_log').select('day').order('day', { ascending: false }).limit(1);
-  const day = last.data && last.data[0] ? (last.data[0] as { day: string }).day : null;
-  if (!day) return { day: null, rows: [] };
-  const { data } = await supabase.from('health_log').select('k,label,n,severity').eq('day', day);
-  const rank = (s: string) => (s === 'bad' ? 0 : s === 'warn' ? 1 : 2);
-  const rows = ((data ?? []) as HealthRow[]).sort((a, b) => rank(a.severity) - rank(b.severity) || a.k.localeCompare(b.k));
-  return { day, rows };
+export type HealthRow = { k: string; label: string; n: number; severity: string; day?: string };
+// PURE:health-latest (inizio)
+// Salute legge health_log, dove scrivono in tanti e a ore diverse (UTC): ce-guard ogni ora al minuto :30 (cron
+// `30 * * * *`, migr 0051; le sue righe ce_* del giorno nascono alle 00:30), v_health una volta al giorno alle 06:00
+// (refresh_health_log), sales-guard alle 05:45, le sync quando girano. Fino al 07-12 la card leggeva solo l'ultimo
+// giorno: da mezzanotte alle 06:00 UTC mancavano tutte le righe scritte una volta al giorno e poteva dire "Tutto in
+// ordine" con le righe rosse di ieri sparite. Ora vale, chiave per chiave, la riga piu' recente fra gli ultimi due
+// giorni (piu' il giorno dell'ultimo giro di ce-guard, se e' piu' vecchio): il verdetto di ieri resta finche' quello
+// di oggi non e' scritto. `day` e' l'ultimo giorno in cui ce-guard ha girato davvero, riconosciuto dalla chiave che
+// scrive solo lui (`ce_guard_letture`; il prefisso ce_ non basta: `ce_drift_live` la scrive anche v_health). `fermo`
+// dice che ce-guard non gira: nessun giro oggi e sono passate le 01:30 UTC, o l'ultimo e' piu' vecchio di ieri.
+// Una lettura fallita non e' "nessun avviso": torna `errore` e la card lo dice (Regola 20a).
+export type HealthLatest = { day: string | null; rows: HealthRow[]; fermo: boolean; errore?: string };
+type HealthRiga = HealthRow & { day: string };
+export const CHIAVE_CE_GUARD = 'ce_guard_letture';
+export const giornoUtc = (ms: number, giorniPrima = 0) => new Date(ms - giorniPrima * 86400000).toISOString().slice(0, 10);
+export const giornoPrima = (day: string) => giornoUtc(Date.parse(day + 'T00:00:00Z'), 1);
+export function checkFermo(giornoCheck: string | null, adessoMs: number): boolean {
+  if (!giornoCheck) return false; // senza nessun giro lo stato e' "nessun check letto", non "fermo"
+  if (giornoCheck >= giornoUtc(adessoMs)) return false;
+  if (giornoCheck < giornoUtc(adessoMs, 1)) return true;
+  const d = new Date(adessoMs);
+  return d.getUTCHours() * 60 + d.getUTCMinutes() >= 90;
+}
+/** I giorni da leggere: l'ultimo con righe, quello prima, e il giorno dell'ultimo giro di ce-guard. */
+export function giorniDaLeggere(giornoCheck: string, giornoUltimo: string | null): string[] {
+  const ultimo = giornoUltimo && giornoUltimo > giornoCheck ? giornoUltimo : giornoCheck;
+  return [...new Set([ultimo, giornoPrima(ultimo), giornoCheck])];
+}
+export function componiHealth(giornoCheck: string | null, righe: HealthRiga[], adessoMs: number): HealthLatest {
+  if (!giornoCheck) return { day: null, rows: [], fermo: false };
+  const perChiave = new Map<string, HealthRiga>();
+  for (const r of [...righe].sort((a, b) => a.day.localeCompare(b.day))) perChiave.set(r.k, r);
+  const rank = (s: string) => (s === 'bad' || s === 'error' ? 0 : s === 'warn' ? 1 : 2);
+  const rows = [...perChiave.values()].map(({ k, label, n, severity, day }) => ({ k, label, n, severity, day }))
+    .sort((a, b) => rank(a.severity) - rank(b.severity) || a.k.localeCompare(b.k));
+  return { day: giornoCheck, rows, fermo: checkFermo(giornoCheck, adessoMs) };
+}
+/** Conteggi della card e dei KPI di Salute dalle stesse righe: `error` conta come da sistemare. Una riga ok rimasta a
+ *  ieri dopo le 07:00 UTC (a quell'ora ogni scrittore giornaliero ha gia' girato) non e' un ok di oggi: sta in `nonAggiornate`. */
+export function contaHealth(rows: HealthRow[], adessoMs: number) {
+  const d = new Date(adessoMs), oggi = giornoUtc(adessoMs), tardi = d.getUTCHours() * 60 + d.getUTCMinutes() >= 420;
+  const vecchia = (r: HealthRow) => tardi && !!r.day && r.day < oggi;
+  const bad = rows.filter((r) => r.severity === 'bad' || r.severity === 'error');
+  const warn = rows.filter((r) => r.severity === 'warn');
+  const ok = rows.filter((r) => r.severity === 'ok' && !vecchia(r));
+  const nonAggiornate = rows.filter((r) => r.severity === 'ok' && vecchia(r));
+  return { bad, warn, ok, nonAggiornate };
+}
+/** Stato della card: `affidabile` = c'e' un giro di ce-guard letto e ce-guard non e' fermo. Solo allora numeri, barra,
+ *  legenda e KPI valgono come stato di adesso; e solo allora, senza righe rosse o arancio, la card dice "Tutto in ordine". */
+export function statoHealth(h: HealthLatest, adessoMs: number) {
+  const { bad, warn } = contaHealth(h.rows, adessoMs);
+  const overall = !h.day ? 'nd' : bad.length ? 'bad' : warn.length || h.fermo ? 'warn' : 'ok';
+  const label = h.errore ? 'check non leggibile' : !h.day ? 'nessun check letto' : h.fermo ? 'check fermo' : bad.length ? 'Da sistemare' : warn.length ? 'Da tenere d’occhio' : 'Tutto in ordine';
+  return { overall, label, affidabile: !!h.day && !h.fermo };
+}
+// PURE:health-latest (fine)
+export async function fetchHealthLatest(): Promise<HealthLatest> {
+  const vuoto = (errore: string): HealthLatest => ({ day: null, rows: [], fermo: false, errore });
+  const check = await supabase.from('health_log').select('day').eq('k', CHIAVE_CE_GUARD).order('day', { ascending: false }).limit(1);
+  if (check.error) return vuoto(check.error.message);
+  const giornoCheck = check.data && check.data[0] ? (check.data[0] as { day: string }).day : null;
+  if (!giornoCheck) return { day: null, rows: [], fermo: false };
+  const ultimo = await supabase.from('health_log').select('day').order('day', { ascending: false }).limit(1);
+  if (ultimo.error) return vuoto(ultimo.error.message);
+  const giornoUltimo = ultimo.data && ultimo.data[0] ? (ultimo.data[0] as { day: string }).day : null;
+  // al piu' tre giorni di righe (circa 70 l'uno): lontano dal tetto di 1.000 di PostgREST
+  const { data, error } = await supabase.from('health_log').select('day,k,label,n,severity').in('day', giorniDaLeggere(giornoCheck, giornoUltimo));
+  if (error) return vuoto(error.message);
+  return componiHealth(giornoCheck, (data ?? []) as HealthRiga[], Date.now());
 }
 
 // ---------- PAGE: Salute — per-person digest (brief 2026-07-08) ----------
@@ -877,10 +939,12 @@ export type MargOrdine = {
   margine_noto: boolean;
 };
 const MO_NUM = ['pezzi', 'ricavo_lordo', 'sconto', 'ricavo_netto', 'cogs', 'commissioni', 'packaging', 'spedizione_incassata', 'rimborso', 'margine_contribuzione', 'margine_pct', 'month', 'year'];
+// A pagine (Regola 20 b, leggiTutto): al 07-12 gli ordini del 2026 erano 1.314 e senza range i 314 piu' vecchi sparivano
 export async function fetchMargineOrdini(): Promise<MargOrdine[]> {
-  const { data, error } = await supabase.from('v_margine_ordine').select('*').eq('year', nowYear()).order('created_at_shop', { ascending: false });
-  if (error) throw new Error(error.message);
-  return ((data ?? []) as MargOrdine[]).map((r) => ({ ...numify(r, MO_NUM), margine_noto: r.margine_contribuzione != null }));
+  const anno = nowYear();
+  const righe = await leggiTutto<MargOrdine>((from, to) => supabase.from('v_margine_ordine').select('*').eq('year', anno)
+    .order('created_at_shop', { ascending: false }).order('order_id').range(from, to), (r) => String(r.order_id));
+  return righe.map((r) => ({ ...numify(r, MO_NUM), margine_noto: r.margine_contribuzione != null }));
 }
 
 export type MargSku = {
@@ -889,23 +953,28 @@ export type MargSku = {
   margine_contribuzione: number; margine_pct: number; pezzi_in_ordini_rimborsati: number;
 };
 const MS_NUM = ['pezzi', 'ricavo_lordo', 'sconto', 'ricavo_netto', 'cogs', 'commissioni', 'packaging', 'margine_contribuzione', 'margine_pct', 'pezzi_in_ordini_rimborsati', 'month', 'year'];
+// A pagine come gli ordini: 702 righe al 07-12 (codice x mese x canale), una per riga nuova che si vende
 export async function fetchMargineSku(): Promise<MargSku[]> {
-  const { data, error } = await supabase.from('v_margine_sku').select('*').eq('year', nowYear());
-  if (error) throw new Error(error.message);
-  return ((data ?? []) as MargSku[]).map((r) => numify(r, MS_NUM));
+  const anno = nowYear();
+  const righe = await leggiTutto<MargSku>((from, to) => supabase.from('v_margine_sku').select('*').eq('year', anno)
+    .order('month').order('codice_norm').order('canale').range(from, to), (r) => `${r.month}|${r.codice_norm}|${r.canale}`);
+  return righe.map((r) => numify(r, MS_NUM));
 }
 
 export type ClienteRfm = { email: string; primo_ordine: string | null; ultimo_ordine: string | null; recency_giorni: number; frequency: number; monetary: number; aov: number; segmento: string };
+// A pagine (Regola 20 b, leggiTutto): al 07-12 le email erano 1.217 e la lettura senza range si fermava a 1.000, coi
+// segmenti e l'export CSV per Klaviyo. Pagine per email (la chiave della vista, non cambia fra una pagina e l'altra);
+// l'ordine per spesa si fa qui, dopo aver letto tutto: una spesa che cambia fra due pagine non fa saltare nessuno.
 export async function fetchClientiRfm(): Promise<ClienteRfm[]> {
-  const { data, error } = await supabase.from('v_clienti_rfm').select('*').order('monetary', { ascending: false });
-  if (error) throw new Error(error.message);
-  return ((data ?? []) as ClienteRfm[]).map((r) => numify(r, ['recency_giorni', 'frequency', 'monetary', 'aov']));
+  const righe = await leggiTutto<ClienteRfm>((from, to) => supabase.from('v_clienti_rfm').select('*').order('email').range(from, to), (r) => r.email);
+  return righe.map((r) => numify(r, ['recency_giorni', 'frequency', 'monetary', 'aov']))
+    .sort((a, b) => b.monetary - a.monetary || (a.email < b.email ? -1 : a.email > b.email ? 1 : 0));
 }
 export type Coorte = { coorte: string; maturita_giorni: number; clienti: number; ricomprato_30gg: number; ricomprato_60gg: number; ricomprato_90gg: number; netto_medio_cliente: number };
 export async function fetchCoorti(): Promise<Coorte[]> {
-  const { data, error } = await supabase.from('v_clienti_coorti').select('*').order('coorte');
-  if (error) throw new Error(error.message);
-  return ((data ?? []) as Coorte[]).map((r) => numify(r, ['maturita_giorni', 'clienti', 'ricomprato_30gg', 'ricomprato_60gg', 'ricomprato_90gg', 'netto_medio_cliente']));
+  // 29 righe al 07-12 (una per mese di primo ordine): stesso helper, cosi' nessuna lettura della pagina Clienti ha il tetto
+  const righe = await leggiTutto<Coorte>((from, to) => supabase.from('v_clienti_coorti').select('*').order('coorte').range(from, to), (r) => String(r.coorte));
+  return righe.map((r) => numify(r, ['maturita_giorni', 'clienti', 'ricomprato_30gg', 'ricomprato_60gg', 'ricomprato_90gg', 'netto_medio_cliente']));
 }
 
 export type SpedEcc = { ldv: string | null; order_name: string | null; stato_tws: string | null; stato_raw: string | null; shipped_date: string | null; seen_delivered_at: string | null; updated_at: string | null; customer_name: string | null; data_ordine: string | null; classe: string };
