@@ -114,9 +114,10 @@ console.log('\n== X: i nomi esistono davvero dall\'altra parte ==');
     const creato = nomi.filter((n) => n < '0181').some((n) => read(MIG + n).includes(`'${job}'`));
     t(`20 ${k}: il job ${job} compare nelle migrazioni`, creato);
   }
-  // ce-guard e l'autopush fanno l'upsert senza created_at: per loro vale 'cron' (lo dice l'Apps Script); se un giorno
-  // scrivono created_at questo test lo segnala, e il watchdog puo' tornare su 'log'
-  t('21 ce-guard: upsert dei verdetti senza created_at (motivo del cron)', /sb\.from\('health_log'\)\.upsert\(checks\.map\(\(c\) => \(\{ day: today, \.\.\.c \}\)\)/.test(edge('ce-guard')));
+  // l'autopush fa l'upsert senza created_at: per lui vale 'cron' (lo dice l'Apps Script); se un giorno scrive created_at
+  // questo test lo segnala, e il watchdog puo' tornare su 'log'. ce-guard dalla v15 (07-12, caso 44 e) scrive created_at a
+  // ogni giro, per la card di Salute: il watchdog per lui resta su 'cron', che vale ancora (ora dicono il vero tutti e due).
+  t('21 ce-guard v15: upsert dei verdetti CON created_at del giro (il watchdog resta su cron, ancora valido)', /sb\.from\('health_log'\)\.upsert\(checks\.map\(\(c\) => \(\{ day: today, \.\.\.c, created_at: now\.toISOString\(\) \}\)\)/.test(edge('ce-guard')));
   t('22 shopify-stock: upsert di stock_autopush senza created_at (motivo del cron)', edge('shopify-stock').includes("upsert({ day, k: 'stock_autopush', ...row }, { onConflict: 'day,k' })"));
 }
 
