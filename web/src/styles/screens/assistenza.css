@@ -150,7 +150,12 @@
 @media print { .scr-assist .cs-verdict.hero { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
 
 /* ---- campi del thread a 16 px (caso 44 b): sotto i 16 px iOS ingrandisce la pagina al tocco ---- */
-.scr-assist :is(.cs-catchip, .cs-draft-ta, .cs-refine-in, .cs-aiset-ta, .cs-case-row input[type="date"]) { font-size: 16px; }
+.scr-assist :is(.cs-catchip, .cs-draft-ta, .cs-refine-in, .cs-case-row input[type="date"]) { font-size: 16px; }
+/* impostazioni della chat del sito: orari, giorni di chiusura, ore dei promemoria */
+.scr-assist .cs-chatset :is(input:not([type="checkbox"]), select, textarea) { font-size: 16px; }
+/* a 16 px la riga dei promemoria usciva dalla card a 390 px: va a capo e i numeri hanno una larghezza loro */
+.scr-assist .cs-chatset .cs-case-row { flex-wrap: wrap; }
+.scr-assist .cs-chatset .cs-case-row input[type="number"] { width: 5.5em; min-width: 0; }
 .scr-assist .cs-catchip { padding: 6px 12px; font-weight: 600; }
 /* la select e' larga quanto la categoria piu' lunga: a 16 px spingeva lo stato sotto. Un tetto la tiene sulla riga */
 .scr-assist .cs-chiprow .cs-catchip { max-width: 62%; min-width: 0; text-overflow: ellipsis; }
