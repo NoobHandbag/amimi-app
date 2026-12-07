@@ -121,9 +121,9 @@ function ReorderView({ pin, chi, goOrdini }: { pin: string; chi: string; goOrdin
         <Tile url={p.image_url} label={p.item ?? p.codice} />
         <div className="rio-info"><div className="rt">{nome(p.item, p.variant)}</div>
           <div className="invtags">
-            <span className="tag cv">{p.venduto_60d} venduti/60g</span>
+            <span className="tag cv">{p.venduto_60d} venduti in 60 gg</span>
             {p.in_arrivo > 0 && <span className="tag live">{p.in_arrivo} in arrivo</span>}
-            {p.giorni_stock != null && <span className="tag off">~{p.giorni_stock}g stock</span>}
+            {p.giorni_stock != null && <span className="tag off">~{p.giorni_stock} gg di stock</span>}
           </div>
           {!archived && urgent(p) && <span className="hot">da riprodurre</span>}
         </div>
@@ -141,7 +141,7 @@ function ReorderView({ pin, chi, goOrdini }: { pin: string; chi: string; goOrdin
         <button type="button" className={soloVend ? 'on' : ''} onClick={() => setSoloVend(true)}>Solo venduti</button>
         <button type="button" className={!soloVend ? 'on' : ''} onClick={() => setSoloVend(false)}>Tutti</button>
       </div>
-      <p className="note">Ordinati per urgenza (vendite 60g ÷ stock disponibile). Tocca una borsa per creare il riordino già precompilato; il bottone <span className="rio-k">Archivia (<Icon name="inbox" size={14} />)</span> la sposta nell'archivio (es. pelle esaurita).</p>
+      <p className="note">Ordinati per urgenza (venduti in 60 gg ÷ stock disponibile). Tocca una borsa per creare il riordino già precompilato; il bottone <span className="rio-k">Archivia (<Icon name="inbox" size={14} />)</span> la sposta nell'archivio (es. pelle esaurita).</p>
       <div className="ds-group list rio-list">
         {list.slice(0, 120).map((p) => riga(p, false))}
         {!list.length && <p className="muted center">Nessun prodotto.</p>}

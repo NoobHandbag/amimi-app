@@ -34,6 +34,8 @@ import { join } from 'node:path';
 const DIR = process.env.SCHERMATE_DIR || join(tmpdir(), 'amimi-schermate');
 mkdirSync(DIR, { recursive: true });
 const DEBUG = !!process.env.SCHERMATE_DEBUG;
+// SCHERMATE_LARGHEZZA=1280 rifa' gli stessi scatti sul desktop (07-12, caso 44); di default il telefono, 390 px
+const LARGA = Number(process.env.SCHERMATE_LARGHEZZA || 390);
 
 type Riga = Record<string, unknown>;
 
@@ -997,7 +999,7 @@ async function allunga(page: Page, larga: number, alta: number) {
 async function scatta(page: Page, nome: string, { intera = true, stampa = false } = {}) {
   await page.waitForLoadState('networkidle');
   await page.waitForTimeout(600);
-  if (intera) await allunga(page, 390, 844);
+  if (intera) await allunga(page, LARGA, 844);
   // una pagina che scorre di lato a 390 px e' un difetto che lo screenshot non mostra: lo dice il log
   const largo = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   if (largo > 0) console.log(`[schermate] ${nome}: la pagina scorre di lato di ${largo} px`);
@@ -1047,7 +1049,7 @@ const DA_NAV: [string, string][] = [['14-magazzino', 'Magazzino'], ['15-tabelle'
 const CON_STAMPA = new Set(['02-cruscotto', '03-ce-dettagliato', '04-margini', '05-clienti', '11-ordini-arrivi', '14-magazzino', '23-riordino']);
 
 test.describe('schermate tema', () => {
-  test.use({ viewport: { width: 390, height: 844 }, locale: 'it-IT', timezoneId: 'Europe/Rome' });
+  test.use({ viewport: { width: LARGA, height: 844 }, locale: 'it-IT', timezoneId: 'Europe/Rome' });
 
   test('01-home', async ({ page }) => {
     await apri(page);
@@ -1191,7 +1193,7 @@ test.describe('schermate tema', () => {
     await card.locator('.sw-ad').first().waitFor();
     await card.locator('button.sw-tgl', { hasText: BROAD }).click();
     await card.locator('tr.sw-lv-ad').first().waitFor();
-    await allunga(page, 390, 844);
+    await allunga(page, LARGA, 844);
     await card.screenshot({ path: join(DIR, '30-cruscotto-ads.png'), animations: 'disabled' });
     await stretta(page, '30-cruscotto-ads');
   });

@@ -894,10 +894,17 @@ export default function Assistenza({ onBack }: { onBack: () => void }) {
                     <b>🧾 Ordine del {fmtData(caso.reso.ordine_del)} · nessun verdetto sulla finestra</b>
                     <span>{NON_APP_UI[caso.reso.non_applicabile ?? 'rimborsato']}</span>
                   </div>
-                ) : caso.reso.verdetto === 'entro' ? (
-                  <div className="cs-verdict cs-v-ok"><b>🧾 Consegnato il {fmtData(caso.reso.delivered_at)} · {caso.reso.giorni} giorni fa · ✅ ENTRO i {caso.reso.finestra} (dalla consegna)</b><span>Data di consegna: {caso.reso.fonte}. Reso ammesso: istruzioni + rientro a carico cliente + rimborso in 14 giorni.</span></div>
-                ) : caso.reso.verdetto === 'fuori' ? (
-                  <div className="cs-verdict cs-v-no"><b>🧾 Consegnato il {fmtData(caso.reso.delivered_at)} · {caso.reso.giorni} giorni fa · ⛔ FUORI dai {caso.reso.finestra} (dalla consegna)</b><span>Data di consegna: {caso.reso.fonte}. Rifiuto garbato con un&#8217;alternativa (salvo difetto).</span></div>
+                ) : caso.reso.verdetto === 'entro' || caso.reso.verdetto === 'fuori' ? (
+                  // Tema A, PR 13 del piano (caso 44, Dan 07-12 "decidi tu"): il verdetto della finestra e' la card scura
+                  // del thread. Il numero che conta sono i giorni dalla consegna; l'esito e' una pillola piena, a parole.
+                  <div className={`cs-verdict hero ${caso.reso.verdetto === 'entro' ? 'cs-v-ok' : 'cs-v-no'}`}>
+                    <div className="cs-vfin">
+                      <span className="cs-vfin-n">{caso.reso.giorni}<small>{caso.reso.giorni === 1 ? ' giorno dalla consegna' : ' giorni dalla consegna'}</small></span>
+                      <span className={`ds-pill ${caso.reso.verdetto === 'entro' ? 'pos' : 'neg'}`}>{caso.reso.verdetto === 'entro' ? `entro i ${caso.reso.finestra} giorni` : `fuori dai ${caso.reso.finestra} giorni`}</span>
+                    </div>
+                    <b>Consegnato il {fmtData(caso.reso.delivered_at)}</b>
+                    <span>Data di consegna: {caso.reso.fonte}. {caso.reso.verdetto === 'entro' ? 'Reso ammesso: istruzioni + rientro a carico cliente + rimborso in 14 giorni.' : <>Rifiuto garbato con un&#8217;alternativa (salvo difetto).</>}</span>
+                  </div>
                 ) : caso.verificato ? (
                   // v31 (Dan 03-11): ordine agganciato ma consegna non nota. La data si conferma dal
                   // tracking, come nel caso indirizzo, e vale anche per la bozza (generateOptions la passa).

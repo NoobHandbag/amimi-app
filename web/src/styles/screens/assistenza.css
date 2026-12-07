@@ -135,3 +135,22 @@
 @keyframes cs-gen-pulse { 0%, 80%, 100% { opacity: .25; transform: scale(.8); } 40% { opacity: 1; transform: scale(1); } }
 @keyframes cs-gen-fill { from { transform: scaleX(.03); } to { transform: scaleX(1); } }
 @media (prefers-reduced-motion: reduce) { .scr-assist .cs-gen-dots i { animation: none; opacity: .7; } .scr-assist .cs-gen-bar span { animation: none; transform: scaleX(.5); } }
+
+/* ---- thread, verdetto della finestra di reso (PR 13 del piano, caso 44, 07-12): la card scura del thread.
+   Sul nero testo bianco e pillola d'esito piena col testo bianco (come Notifiche); le altre righe del caso restano chiare ---- */
+.scr-assist .cs-verdict.hero { background: var(--grad-hero); color: var(--surface); border: 0; border-radius: 20px; padding: 16px 16px 14px; gap: 4px; }
+.scr-assist .cs-verdict.hero b { font-size: 14px; font-weight: 600; color: var(--surface); }
+.scr-assist .cs-verdict.hero > span { color: var(--surface); opacity: .72; font-size: 13px; }
+.scr-assist .cs-verdict.hero .cs-vfin { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 6px; }
+.scr-assist .cs-verdict.hero .cs-vfin-n { font-size: 40px; font-weight: 600; letter-spacing: -.045em; line-height: 1.05; color: var(--surface); }
+.scr-assist .cs-verdict.hero .cs-vfin-n small { font-size: 13px; font-weight: 500; letter-spacing: 0; color: var(--surface); opacity: .72; }
+.scr-assist .cs-verdict.hero .ds-pill { flex: none; margin-top: 6px; padding: 4px 11px; font-size: 12.5px; color: var(--surface); }
+.scr-assist .cs-verdict.hero .ds-pill.pos { background: var(--positive); }
+.scr-assist .cs-verdict.hero .ds-pill.neg { background: var(--negative); }
+@media print { .scr-assist .cs-verdict.hero { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
+
+/* ---- campi del thread a 16 px (caso 44 b): sotto i 16 px iOS ingrandisce la pagina al tocco ---- */
+.scr-assist :is(.cs-catchip, .cs-draft-ta, .cs-refine-in, .cs-aiset-ta, .cs-case-row input[type="date"]) { font-size: 16px; }
+.scr-assist .cs-catchip { padding: 6px 12px; font-weight: 600; }
+/* la select e' larga quanto la categoria piu' lunga: a 16 px spingeva lo stato sotto. Un tetto la tiene sulla riga */
+.scr-assist .cs-chiprow .cs-catchip { max-width: 62%; min-width: 0; text-overflow: ellipsis; }
