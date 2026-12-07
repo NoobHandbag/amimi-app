@@ -56,6 +56,40 @@ export function pianoArrivo(modo: ModoArrivo, valore: string, giaArrivati: numbe
   return { ok: true, target: v, delta: v - giaArrivati };
 }
 
+// 2026-12-07 (Regola Ferrea 20 b): senza range PostgREST restituisce al massimo 1.000 righe SENZA errore. v_clienti_rfm
+// ne aveva 1.217 e la pagina Clienti, i segmenti e l'export per Klaviyo si fermavano a 1.000; v_margine_ordine del 2026
+// ne aveva 1.314 e Margini perdeva gli ordini di febbraio e marzo. `pagina(from, to)` costruisce la lettura con
+// `.range(from, to)` e un ordine STABILE la cui ultima colonna e' la chiave unica che `chiave` restituisce.
+// Ci si ferma solo su una pagina VUOTA e l'offset avanza delle righe ricevute: un db-max-rows piu' basso di `dim`
+// renderebbe corta anche una pagina di mezzo, e fermarsi li' rifarebbe il taglio in silenzio. Una riga che scivola alla
+// pagina dopo (ordine nuovo fra due letture) si legge una volta sola. Errore di una pagina = lancia: una lista a meta'
+// non e' mai "tutti". Oltre `maxPagine` lancia (un server che ignora l'offset non fa girare il ciclo per sempre).
+// Modulo PURO: lo prova tests/letture_pagine_guardie.mjs.
+export const PAGINA_LETTURA = 1000;
+export type PaginaLetta<T> = { data: T[] | null; error: { message: string } | null };
+export async function leggiTutto<T>(
+  pagina: (from: number, to: number) => PromiseLike<PaginaLetta<T>>,
+  chiave: (r: T) => string,
+  dim = PAGINA_LETTURA,
+  maxPagine = 200,
+): Promise<T[]> {
+  const out: T[] = [];
+  const visti = new Set<string>();
+  let from = 0;
+  for (let n = 0; n < maxPagine; n++) {
+    const { data, error } = await pagina(from, from + dim - 1);
+    if (error) throw new Error(error.message);
+    const righe = data ?? [];
+    if (!righe.length) return out;
+    from += righe.length;
+    for (const r of righe) {
+      const k = chiave(r);
+      if (!visti.has(k)) { visti.add(k); out.push(r); }
+    }
+  }
+  throw new Error(`lettura interrotta dopo ${maxPagine} pagine: la lista sarebbe incompleta`);
+}
+
 /** Suggest a VAT-inclusive retail price from COGS at a target net margin. Prices are IVA 22% inclusive. */
 export function suggestPrice(cogs: number, margin = 0.62): number {
   if (!(cogs > 0)) return 0;
