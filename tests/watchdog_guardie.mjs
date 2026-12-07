@@ -7,7 +7,7 @@
 // davvero (un nome cambiato da una parte sola rende il watchdog cieco o falso); le 12 righe di v_health identiche alla
 // 0035 piu' storage_mb e db_mb con le soglie 700 e 400 prima di `n = 0`; nessuna scrittura, nessun innesto nel core
 // (refresh_health_log, trigger, cron). Ogni controllo e' una funzione del testo: l'autocontrollo la prova su un sorgente
-// rotto apposta.
+// rotto apposta. Dal 07-12 (migr 0219, piano Pro) le soglie vive sono 50000 e 4000 MB: sezione S.
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -142,6 +142,28 @@ console.log('\n== P: prove ==');
     RLS.includes("if st <> '42501' then raise exception 'KO U: authenticated esegue la RPC") && RLS.includes("public.watchdog_status('sbagliato')")
     && RLS.includes("'select watchdog_pin_hash from public.app_config'"));
   t('31 prova viva: PIN con uno spazio, maiuscolo, vuoto e nullo = {ok:false}', RLS.includes("array['sbagliato', '', ' ' || v_pin, v_pin || ' ', upper(v_pin)]") && RLS.includes('public.watchdog_status(null)'));
+}
+
+console.log('\n== S: soglie sul piano Pro (0219, 07-12) ==');
+const M219 = nomi.includes('0219_health_soglie_pro.sql') ? read(MIG + '0219_health_soglie_pro.sql') : '';
+const M203 = nomi.includes('0203_stock_fermo_solo_problemi.sql') ? read(MIG + '0203_stock_fermo_solo_problemi.sql') : '';
+// la 0219 e' la vista della 0203 con due etichette, due soglie e il commento cambiati, nient'altro
+const CAMBI_219 = [
+  ["'Storage usato, MB (avviso da 700: il piano Free ne ha 1 GB)'", "'Storage usato, MB (avviso da 50000: il piano Pro ne include 100 GB)'"],
+  ["'Database usato, MB (avviso da 400: il piano Free ne ha 500)'", "'Database usato, MB (avviso da 4000: il disco del progetto sul Pro e'' di 8 GB)'"],
+  ['then case when n >= 700 then', 'then case when n >= 50000 then'],
+  ['then case when n >= 400 then', 'then case when n >= 4000 then'],
+];
+const soloSoglie = (src) => {
+  let atteso = vista(M203);
+  for (const [a, b] of CAMBI_219) { if (atteso.split(a).length !== 2) return false; atteso = atteso.replace(a, b); }
+  return atteso.length > 2000 && flat(vista(src)) === flat(atteso);
+};
+{
+  t('43 0219 presente: vista della 0203 con soltanto le soglie 50000 e 4000 e le etichette del Pro', soloSoglie(M219));
+  t('44 0219: niente "Free" nella vista, nessuna scrittura ne\' innesto', M219.length > 0 && !/Free/.test(vista(M219)) && scrive(M219).length === 0 && !innesti(M219));
+  t('45 0219 si controlla da sola: 15 righe, soglie, privilegi', flat(M219).includes('if (select count(*) from v_health) <> 15 then') && M219.includes('n >= 50000') && M219.includes("has_table_privilege(r, 'public.v_health', 'select')"));
+  t('46 autocontrollo: una soglia diversa -> KO', !soloSoglie(M219.replace('then case when n >= 4000 then', 'then case when n >= 4500 then')));
 }
 
 console.log('\n== autocontrollo: i controlli vedono un sorgente rotto ==');
