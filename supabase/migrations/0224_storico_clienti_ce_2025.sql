@@ -1,4 +1,4 @@
--- 0221_storico_clienti_ce_2025.sql (2026-12-07, richiesta di Dan in chat: "costruisci la tabella clienti_storico come
+-- 0224_storico_clienti_ce_2025.sql (2026-12-07, richiesta di Dan in chat: "costruisci la tabella clienti_storico come
 -- proposto, anche per ce 2025 storico per fare paragoni con anno precedente").
 --
 -- L'app e lo store attuale partono dal 16-02-2026: lo storico del vecchio store ami-milano.com (ordini dal 03-08-2024
@@ -24,17 +24,17 @@ do $$
 begin
   if to_regclass('public.clienti_storico') is not null or to_regclass('public.ce_storico') is not null
      or to_regclass('public.v_ce_anno_prima') is not null then
-    raise exception '0221: oggetti del modulo storico gia'' presenti';
+    raise exception '0224: oggetti del modulo storico gia'' presenti';
   end if;
   if exists (select 1 from public.app_flags where key = 'clienti_storico_enabled') then
-    raise exception '0221: il flag clienti_storico_enabled esiste gia''';
+    raise exception '0224: il flag clienti_storico_enabled esiste gia''';
   end if;
 end $$;
 
 -- beh_canali chiede un account del team (auth.jwt()): qui lo si simula per la sola transazione (set_config locale),
 -- e se ne fotografa la risposta su ottobre e novembre 2026
-select set_config('request.jwt.claims', '{"email":"migrazione-0221@amimi.it"}', true);
-create temp table _prima_0221 on commit drop as
+select set_config('request.jwt.claims', '{"email":"migrazione-0224@amimi.it"}', true);
+create temp table _prima_0224 on commit drop as
 select (select md5(coalesce(string_agg(t::text, '|' order by t.email), '')) from public.v_clienti_rfm t) as rfm,
        (select md5(coalesce(string_agg(t::text, '|' order by t.coorte), '')) from public.v_clienti_coorti t) as coorti,
        (select md5(coalesce(string_agg(t::text, '|' order by t.year, t.month), '')) from public.v_ce_totale_summary t) as ce_totale,
@@ -67,12 +67,15 @@ create table public.clienti_storico (
   fonte           text not null check (length(btrim(fonte)) between 3 and 200),
   chi             text,
   caricato_at     timestamptz not null default now(),
-  constraint clienti_storico_date check (ultimo_ordine >= primo_ordine and ultimo_ordine < date '2026-03-01'),
+  -- dal 2024 (il vecchio store apre ad agosto 2024) al 15-02-2026, il giorno prima del primo ordine dell'app: lo storico
+  -- precede SEMPRE l'app, e le coorti e beh_canali lo danno per scontato (Gate 2 C6). Ordini del vecchio store dal 16 al
+  -- 22-02-2026, se mai ritrovati, non entrano cosi': vanno fusi data per data.
+  constraint clienti_storico_date check (primo_ordine >= date '2024-01-01' and ultimo_ordine >= primo_ordine and ultimo_ordine <= date '2026-02-15'),
   constraint clienti_storico_secondo check (
     (n_ordini = 1 and secondo_ordine is null)
     or (n_ordini >= 2 and secondo_ordine is not null and secondo_ordine between primo_ordine and ultimo_ordine))
 );
-comment on table public.clienti_storico is 'Modulo storico (migr 0221): clienti del vecchio store ami-milano.com, email in hash (clienti_storico_hash). Scritta solo da write-api clienti_storico_load. Letta dalle viste clienti a flag clienti_storico_enabled acceso.';
+comment on table public.clienti_storico is 'Modulo storico (migr 0224): clienti del vecchio store ami-milano.com, email in hash (clienti_storico_hash). Scritta solo da write-api clienti_storico_load. Letta dalle viste clienti a flag clienti_storico_enabled acceso.';
 alter table public.clienti_storico enable row level security;
 revoke all on public.clienti_storico from public, anon, authenticated, ask_ro;
 grant select, insert, update, delete on public.clienti_storico to service_role;
@@ -96,7 +99,7 @@ create table public.ce_storico (
   primary key (year, month, voce),
   constraint ce_storico_prima_app check (year >= 2024 and year * 100 + month <= 202512)
 );
-comment on table public.ce_storico is 'Modulo storico (migr 0221): CE consuntivo per mese e voce prima dell''app (2025 dal file di chiusura). Scritta solo da write-api ce_storico_load. Letta da v_ce_anno_prima.';
+comment on table public.ce_storico is 'Modulo storico (migr 0224): CE consuntivo per mese e voce prima dell''app (2025 dal file di chiusura). Scritta solo da write-api ce_storico_load. Letta da v_ce_anno_prima.';
 alter table public.ce_storico enable row level security;
 create policy ce_storico_lettura on public.ce_storico for select to anon, authenticated, ask_ro using (true);
 revoke all on public.ce_storico from public, anon, authenticated;
@@ -108,8 +111,8 @@ grant select, insert, update, delete on public.ce_storico to service_role;
 insert into public.app_flags (key, value) values ('clienti_storico_enabled', 'false');
 
 create function public.clienti_storico_attivo() returns boolean
-language sql stable security definer set search_path = public as $$
-  select exists (select 1 from app_flags where key = 'clienti_storico_enabled' and lower(btrim(value, E' \t\r\n')) = 'true')
+language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from public.app_flags where key = 'clienti_storico_enabled' and pg_catalog.lower(pg_catalog.btrim(value, E' \t\r\n')) = 'true')
 $$;
 revoke all on function public.clienti_storico_attivo() from public;
 grant execute on function public.clienti_storico_attivo() to anon, authenticated, ask_ro, service_role;
@@ -218,7 +221,7 @@ with ord as (
 ), st as (
   select s.* from clienti_storico s where public.clienti_storico_attivo()
 ), tutti as (
-  -- lo storico precede sempre l'app (ultimo ordine del vecchio store < 03-2026 per vincolo, app dal 16-02-2026):
+  -- lo storico precede sempre l'app (ultimo ordine del vecchio store <= 15-02-2026 per vincolo, app dal 16-02-2026):
   -- primo = primo dello storico se c'e'; secondo = secondo dello storico, o il primo sull'app per chi ne aveva uno solo
   select case when s.email_hash is not null then s.primo_ordine::timestamptz else a.primo end as primo,
          case when s.email_hash is null then a.secondo
@@ -300,7 +303,7 @@ begin
       from shopify_orders p where nullif(btrim(p.email), '') is not null group by 1
   ), o2 as (
     -- nuovo cliente = nessun ordine Shopify precedente con la stessa email (tutta la storia); senza email non si sa.
-    -- 0221: a flag clienti_storico_enabled acceso non e' nuova nemmeno una cliente del vecchio store (clienti_storico)
+    -- 0224: a flag clienti_storico_enabled acceso non e' nuova nemmeno una cliente del vecchio store (clienti_storico)
     select o.*, case when o.email_n is null or o.created_at_shop is null then null
                      else o.created_at_shop <= pr.primo
                           and not (v_storico and exists (select 1 from clienti_storico cs
@@ -369,40 +372,57 @@ revoke all on function public.beh_canali(date, date) from public, anon;
 grant execute on function public.beh_canali(date, date) to authenticated;
 
 -- 8. v_ce_anno_prima: ogni voce del CE Totale di un mese (v_ce_totale_summary, piu' online_ordini da shopify_orders) e,
---    accanto, lo stesso mese dell'anno prima: dall'app se c'e', altrimenti da ce_storico. Il mese in corso e' parziale
---    (mese_in_corso = true) e il 2025 ha solo il mese intero: per il mese in corso il confronto non e' a pari giorni.
+--    accanto, lo stesso mese dell'anno prima: dall'app se c'e', altrimenti da ce_storico.
+--    * Il lato app parte dal 01-2026 (Gate 2 C7): una riga datata 2025 in una tabella dell'app non puo' duplicare le
+--      chiavi di ce_storico.
+--    * online_ordini conta gli ordini NON rimborsati per intero: e' la definizione della riga "Ordini" del foglio 2025,
+--      che coi Name distinti di DB Shopify torna in tutti e 12 i mesi (verificato il 07-12; Gate 2 C8).
+--    * confronto_parziale (Gate 2 B1): a gennaio e febbraio 2026 l'online del vecchio store non e' in shopify_orders
+--      (entra solo come netto dal blocco manuale), quindi online_lordo, online_pezzi e online_ordini di quei due mesi
+--      sono parziali, nel 2026 e quando il 2027 li guarda come anno prima. Su quelle righe delta e delta_pct sono NULL.
+--    * Il mese in corso e' parziale (mese_in_corso) e il 2025 ha solo il mese intero: non e' un confronto a pari giorni.
 create view public.v_ce_anno_prima as
 with live as (
-  select t.year, t.month, v.voce, v.valore
-    from v_ce_totale_summary t
-   cross join lateral (values
-     ('online_pezzi', t.online_pezzi), ('online_lordo', t.online_lordo), ('online_netto', t.online_netto),
-     ('offline_pezzi', t.offline_pezzi), ('offline_lordo', t.offline_lordo), ('offline_netto', t.offline_netto),
-     ('b2b_pezzi', t.b2b_pezzi), ('b2b_lordo', t.b2b_lordo), ('b2b_netto', t.b2b_netto), ('omni_netto', t.omni_netto),
-     ('cogs', t.cogs), ('packaging', t.packaging), ('commissioni', t.commissioni), ('logistica_var', t.logistica_var),
-     ('resi', t.resi), ('salari', t.salari), ('tasse', t.tasse), ('logistica_mag', t.logistica_mag), ('opex', t.opex),
-     ('eventi', t.eventi), ('marketing', t.marketing), ('mc1', t.mc1), ('mc2', t.mc2), ('compenso_soci', t.compenso_soci)
-   ) as v(voce, valore)
-  union all
-  select extract(year from (o.created_at_shop at time zone 'Europe/Rome'))::int,
-         extract(month from (o.created_at_shop at time zone 'Europe/Rome'))::int,
-         'online_ordini', count(*)::numeric
-    from shopify_orders o
-   where o.created_at_shop is not null
-   group by 1, 2
+  select x.year, x.month, x.voce, x.valore
+    from (
+      select t.year, t.month, v.voce, v.valore
+        from v_ce_totale_summary t
+       cross join lateral (values
+         ('online_pezzi', t.online_pezzi), ('online_lordo', t.online_lordo), ('online_netto', t.online_netto),
+         ('offline_pezzi', t.offline_pezzi), ('offline_lordo', t.offline_lordo), ('offline_netto', t.offline_netto),
+         ('b2b_pezzi', t.b2b_pezzi), ('b2b_lordo', t.b2b_lordo), ('b2b_netto', t.b2b_netto), ('omni_netto', t.omni_netto),
+         ('cogs', t.cogs), ('packaging', t.packaging), ('commissioni', t.commissioni), ('logistica_var', t.logistica_var),
+         ('resi', t.resi), ('salari', t.salari), ('tasse', t.tasse), ('logistica_mag', t.logistica_mag), ('opex', t.opex),
+         ('eventi', t.eventi), ('marketing', t.marketing), ('mc1', t.mc1), ('mc2', t.mc2), ('compenso_soci', t.compenso_soci)
+       ) as v(voce, valore)
+      union all
+      select extract(year from (o.created_at_shop at time zone 'Europe/Rome'))::int,
+             extract(month from (o.created_at_shop at time zone 'Europe/Rome'))::int,
+             'online_ordini', count(*)::numeric
+        from shopify_orders o
+       where o.created_at_shop is not null and o.financial_status is distinct from 'refunded'
+       group by 1, 2
+    ) x
+   where x.year * 100 + x.month > 202512
 ), tutto as (
   select l.year, l.month, l.voce, round(l.valore, 2) as valore, 'app'::text as fonte from live l
   union all
   select s.year, s.month, s.voce, s.importo, 'ce_storico'::text from ce_storico s
+), confronti as (
+  select a.year, a.month, a.voce, a.valore, a.fonte,
+         p.valore as anno_prima, p.fonte as fonte_anno_prima,
+         a.voce in ('online_lordo', 'online_pezzi', 'online_ordini') and a.month in (1, 2) and a.year in (2026, 2027) as confronto_parziale
+    from tutto a
+    left join tutto p on p.year = a.year - 1 and p.month = a.month and p.voce = a.voce
 )
-select a.year, a.month, a.voce, a.valore, a.fonte,
-       p.valore as anno_prima, p.fonte as fonte_anno_prima,
-       a.valore - p.valore as delta,
-       case when p.valore is not null and p.valore <> 0 then round((a.valore - p.valore) / abs(p.valore) * 100, 1) end as delta_pct,
-       (a.year * 100 + a.month) = (extract(year from (now() at time zone 'Europe/Rome'))::int * 100
-                                   + extract(month from (now() at time zone 'Europe/Rome'))::int) as mese_in_corso
-  from tutto a
-  left join tutto p on p.year = a.year - 1 and p.month = a.month and p.voce = a.voce;
+select c.year, c.month, c.voce, c.valore, c.fonte, c.anno_prima, c.fonte_anno_prima,
+       case when c.confronto_parziale then null else c.valore - c.anno_prima end as delta,
+       case when not c.confronto_parziale and c.anno_prima is not null and c.anno_prima <> 0
+            then round((c.valore - c.anno_prima) / abs(c.anno_prima) * 100, 1) end as delta_pct,
+       (c.year * 100 + c.month) = (extract(year from (now() at time zone 'Europe/Rome'))::int * 100
+                                   + extract(month from (now() at time zone 'Europe/Rome'))::int) as mese_in_corso,
+       c.confronto_parziale
+  from confronti c;
 revoke all on public.v_ce_anno_prima from public, anon, authenticated;
 grant select on public.v_ce_anno_prima to anon, authenticated, ask_ro;
 
@@ -416,59 +436,77 @@ declare
 begin
   -- clienti_storico chiusa: RLS accesa, nessuna policy, nessun privilegio ad anon e authenticated
   if not (select cl.relrowsecurity from pg_class cl where cl.oid = 'public.clienti_storico'::regclass) then
-    raise exception '0221: RLS spenta su clienti_storico';
+    raise exception '0224: RLS spenta su clienti_storico';
   end if;
   if exists (select 1 from pg_policy p where p.polrelid = 'public.clienti_storico'::regclass) then
-    raise exception '0221: clienti_storico ha una policy, deve restare senza';
+    raise exception '0224: clienti_storico ha una policy, deve restare senza';
   end if;
   foreach r in array array['anon', 'authenticated', 'ask_ro'] loop
     if has_table_privilege(r, 'public.clienti_storico', 'select, insert, update, delete, truncate, references, trigger') then
-      raise exception '0221: % ha privilegi su clienti_storico', r;
+      raise exception '0224: % ha privilegi su clienti_storico', r;
     end if;
     if r <> 'ask_ro' and has_table_privilege(r, 'public.ce_storico', 'insert, update, delete, truncate') then
-      raise exception '0221: % puo'' scrivere ce_storico', r;
+      raise exception '0224: % puo'' scrivere ce_storico', r;
     end if;
     if not has_function_privilege(r, 'public.clienti_storico_attivo()', 'execute') then
-      raise exception '0221: % non esegue clienti_storico_attivo (le viste darebbero errore)', r;
+      raise exception '0224: % non esegue clienti_storico_attivo (le viste darebbero errore)', r;
     end if;
     if not has_table_privilege(r, 'public.v_ce_anno_prima', 'select') then
-      raise exception '0221: % non legge v_ce_anno_prima', r;
+      raise exception '0224: % non legge v_ce_anno_prima', r;
     end if;
   end loop;
   if (select value from public.app_flags where key = 'clienti_storico_enabled') is distinct from 'false' then
-    raise exception '0221: il flag deve nascere spento';
+    raise exception '0224: il flag deve nascere spento';
   end if;
-  if public.clienti_storico_attivo() then raise exception '0221: clienti_storico_attivo() vero a flag spento'; end if;
+  if public.clienti_storico_attivo() then raise exception '0224: clienti_storico_attivo() vero a flag spento'; end if;
   -- normalizzazione dell'hash: maiuscole e spazi ai bordi non contano; vettore noto di sha256
   if public.clienti_storico_hash('  Prova@Esempio.IT ') <> public.clienti_storico_hash('prova@esempio.it')
      or public.clienti_storico_hash('abc') <> 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'
      or public.clienti_storico_hash('   ') is not null or public.clienti_storico_hash(null) is not null then
-    raise exception '0221: clienti_storico_hash non normalizza come atteso';
+    raise exception '0224: clienti_storico_hash non normalizza come atteso';
   end if;
-  -- identita' a flag spento (tabelle vuote e flag spento: stessi numeri di prima) e core del CE e delle giacenze intatto
-  select * into v_prima from _prima_0221;
+  -- identita' a flag spento (tabelle vuote e flag spento: stessi numeri di prima) e core del CE e delle giacenze intatto.
+  -- Fotografia e controllo sono due istruzioni in READ COMMITTED: se fra le due un cron scrive (ordini, vendite, beh,
+  -- giacenze) queste guardie falliscono e l'apply torna indietro tutto intero. Si riapplica (Gate 2 C5).
+  -- Con le tabelle vuote queste prove dicono che la riscrittura e' fedele, non che il flag fa da cancello: quello lo
+  -- prova tests/storico_rls.sql con una riga presente (Gate 2 C3).
+  select * into v_prima from _prima_0224;
+  if v_prima.beh ->> 'state' is distinct from 'on' then
+    raise exception '0224: beh_canali risponde % (beh_enabled spento?): la prova d''identita'' sarebbe a vuoto', v_prima.beh ->> 'state';
+  end if;
   if (select md5(coalesce(string_agg(t::text, '|' order by t.email), '')) from (select email, primo_ordine, ultimo_ordine, recency_giorni, frequency, monetary, aov, segmento from public.v_clienti_rfm) t) <> v_prima.rfm then
-    raise exception '0221: v_clienti_rfm a flag spento non e'' piu'' quella di prima';
+    raise exception '0224: v_clienti_rfm a flag spento non e'' piu'' quella di prima';
   end if;
   if (select count(*) from public.v_clienti_rfm where ordini_vecchio_store <> 0 or primo_ordine_vecchio_store is not null) <> 0 then
-    raise exception '0221: colonne del vecchio store valorizzate a flag spento';
+    raise exception '0224: colonne del vecchio store valorizzate a flag spento';
   end if;
   if (select md5(coalesce(string_agg(t::text, '|' order by t.coorte), '')) from public.v_clienti_coorti t) <> v_prima.coorti then
-    raise exception '0221: v_clienti_coorti a flag spento non e'' piu'' quella di prima';
+    raise exception '0224: v_clienti_coorti a flag spento non e'' piu'' quella di prima';
   end if;
   v_beh := public.beh_canali(date '2026-10-01', date '2026-11-30');
   if v_beh is distinct from v_prima.beh then
-    raise exception '0221: beh_canali a flag spento non da'' piu'' gli stessi numeri';
+    raise exception '0224: beh_canali a flag spento non da'' piu'' gli stessi numeri';
   end if;
   if (select md5(coalesce(string_agg(t::text, '|' order by t.year, t.month), '')) from public.v_ce_totale_summary t) <> v_prima.ce_totale
      or (select md5(coalesce(string_agg(t::text, '|' order by t.year, t.month), '')) from public.v_ce_amimi_summary t) <> v_prima.ce_amimi
      or (select coalesce(sum(t.giacenza_attuale), 0) from public.v_inventory t) <> v_prima.giacenze then
-    raise exception '0221: il core (CE o giacenze) si e'' mosso: il modulo non e'' isolato';
+    raise exception '0224: il core (CE o giacenze) si e'' mosso: il modulo non e'' isolato';
   end if;
   -- v_ce_anno_prima: una riga per mese e voce, e a ce_storico vuoto il 2026 non ha anno prima
   select count(*) into v_n from (select year, month, voce from public.v_ce_anno_prima group by 1, 2, 3 having count(*) > 1) d;
-  if v_n <> 0 then raise exception '0221: v_ce_anno_prima ha % chiavi doppie', v_n; end if;
+  if v_n <> 0 then raise exception '0224: v_ce_anno_prima ha % chiavi doppie', v_n; end if;
   if exists (select 1 from public.v_ce_anno_prima where year = 2026 and anno_prima is not null) then
-    raise exception '0221: v_ce_anno_prima trova un 2025 che non esiste ancora';
+    raise exception '0224: v_ce_anno_prima trova un 2025 che non esiste ancora';
+  end if;
+  -- gennaio e febbraio 2026 online: tutte segnate e senza delta (gennaio non ha online_ordini: nessun ordine nell'app)
+  if exists (select 1 from public.v_ce_anno_prima where year = 2026 and month in (1, 2)
+               and voce in ('online_lordo', 'online_pezzi', 'online_ordini')
+               and (not confronto_parziale or delta is not null or delta_pct is not null))
+     or not exists (select 1 from public.v_ce_anno_prima where year = 2026 and month = 1 and voce = 'online_lordo' and confronto_parziale)
+     or exists (select 1 from public.v_ce_anno_prima where confronto_parziale and not (month in (1, 2) and year in (2026, 2027))) then
+    raise exception '0224: gennaio e febbraio 2026 online non sono segnati come confronto parziale (o lo e'' un altro mese)';
+  end if;
+  if exists (select 1 from public.v_ce_anno_prima where year < 2026 and fonte = 'app') then
+    raise exception '0224: v_ce_anno_prima ha righe dell''app prima del 2026';
   end if;
 end $$;

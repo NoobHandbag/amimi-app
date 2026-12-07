@@ -71,10 +71,10 @@ export const cnorm = (s: unknown): string => String(s ?? '').toUpperCase().repla
 // nel CE). Una categoria fuori da questa lista sparisce da ogni riga del CE: si rifiuta all'ingresso.
 export const VALID_CATEGORIE = ['COGS', 'EVENTI', 'LOGISTICA', 'MARKETING', 'OPEX', 'PACKAGING', 'SALARI', 'TASSE'];
 
-// Modulo storico (v32, migr 0221): validazione delle righe dei due caricamenti, una riga alla volta. Restituisce la
+// Modulo storico (v32, migr 0224): validazione delle righe dei due caricamenti, una riga alla volta. Restituisce la
 // riga pulita oppure il motivo del rifiuto. Il motivo NON ripete mai il valore ricevuto: in clienti_storico_load un
 // valore sbagliato puo' essere un'email in chiaro arrivata al posto dell'hash, e la risposta finisce nei log.
-// Gli stessi vincoli stanno nella tabella (0221): qui servono a rispondere 422 leggibile prima di scrivere.
+// Gli stessi vincoli stanno nella tabella (0224): qui servono a rispondere 422 leggibile prima di scrivere.
 export const STORICO_HASH_RE = /^[0-9a-f]{64}$/;
 export const CE_STORICO_VOCI = [
   'online_ordini', 'online_pezzi', 'online_lordo', 'online_netto',
@@ -84,8 +84,14 @@ export const CE_STORICO_VOCI = [
   'salari', 'tasse', 'logistica_mag', 'opex', 'eventi', 'marketing',
   'mc1', 'mc2', 'compenso_soci',
 ];
-// ultimo giorno possibile di un ordine del vecchio store (redirect ad amimi.it il 23-02-2026; vincolo della tabella < 03-2026)
-export const STORICO_ULTIMO_GIORNO = '2026-02-28';
+// finestra di un ordine del vecchio store, uguale al vincolo clienti_storico_date della tabella: dal 2024 (apertura ad
+// agosto 2024) al 15-02-2026, il giorno prima del primo ordine dell'app. Lo storico deve precedere SEMPRE l'app, perche'
+// coorti e beh_canali lo danno per scontato (Gate 2 C6): un ordine del vecchio store dal 16-02 in poi non entra cosi'.
+export const STORICO_PRIMO_GIORNO = '2024-01-01';
+export const STORICO_ULTIMO_GIORNO = '2026-02-15';
+// segni del CE, come in v_ce_totale (Gate 2 B2: un segno perso nel caricatore scriveva costi positivi senza errore)
+export const CE_STORICO_COSTI = ['cogs', 'packaging', 'commissioni', 'logistica_var', 'resi', 'salari', 'tasse', 'logistica_mag', 'opex', 'eventi', 'marketing', 'compenso_soci'];
+export const CE_STORICO_CONTEGGI = ['online_ordini', 'online_pezzi', 'offline_pezzi', 'b2b_pezzi'];
 
 export type ClienteStorico = {
   email_hash: string; primo_ordine: string; secondo_ordine: string | null; ultimo_ordine: string;
@@ -100,7 +106,8 @@ export function validaClienteStorico(r: unknown): { riga: ClienteStorico } | { m
   if (!primo) return { motivo: 'primo_ordine non e\' una data YYYY-MM-DD' };
   if (!ultimo) return { motivo: 'ultimo_ordine non e\' una data YYYY-MM-DD' };
   if (ultimo < primo) return { motivo: 'ultimo_ordine prima di primo_ordine' };
-  if (ultimo > STORICO_ULTIMO_GIORNO) return { motivo: `ultimo_ordine dopo il ${STORICO_ULTIMO_GIORNO}: non e' del vecchio store` };
+  if (primo < STORICO_PRIMO_GIORNO) return { motivo: `primo_ordine prima del ${STORICO_PRIMO_GIORNO}: il vecchio store non c'era` };
+  if (ultimo > STORICO_ULTIMO_GIORNO) return { motivo: `ultimo_ordine dopo il ${STORICO_ULTIMO_GIORNO}: lo storico deve precedere il primo ordine dell'app` };
   const n = num(o.n_ordini, { integer: true, min: 1 });
   if (n == null) return { motivo: 'n_ordini deve essere un intero >= 1' };
   const nv = num(o.n_ordini_validi, { integer: true, min: 0, max: n });
@@ -132,5 +139,10 @@ export function validaCeStorico(r: unknown): { riga: CeStorico } | { motivo: str
   const imp = num(o.importo);
   if (imp == null) return { motivo: 'importo non e\' un numero (punto decimale, niente virgola)' };
   if (Math.abs(imp) >= 1e12) return { motivo: 'importo fuori scala' };
+  if (CE_STORICO_COSTI.includes(voce) && imp > 0) return { motivo: `${voce} e' un costo: nel CE va negativo (o 0)` };
+  if (CE_STORICO_CONTEGGI.includes(voce) && (!Number.isInteger(imp) || imp < 0)) return { motivo: `${voce} e' un conteggio: intero >= 0` };
+  if (!CE_STORICO_COSTI.includes(voce) && !CE_STORICO_CONTEGGI.includes(voce) && !['mc1', 'mc2'].includes(voce) && imp < 0) {
+    return { motivo: `${voce} e' un ricavo: non puo' essere negativo` };
+  }
   return { riga: { year: y, month: m, voce, importo: Math.round(imp * 100) / 100 } };
 }
