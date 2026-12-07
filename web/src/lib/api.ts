@@ -581,7 +581,7 @@ export async function fetchOpsFlags(): Promise<OpsFlags> {
   return { write: b(r.shopify_write_enabled), autopush: b(r.shopify_autopush_enabled), hold_raises: b(r.shopify_hold_raises), expose_buffer: Number(r.shopify_expose_buffer ?? 0), ai_enabled: b(r.ai_enabled) };
 }
 
-export type HealthRow = { k: string; label: string; n: number; severity: string };
+export type HealthRow = { k: string; label: string; n: number; severity: string; day?: string };
 // PURE:health-latest (inizio)
 // Salute legge health_log, dove scrivono in tanti e a ore diverse (UTC): ce-guard ogni ora al minuto :30 (cron
 // `30 * * * *`, migr 0051; le sue righe ce_* del giorno nascono alle 00:30), v_health una volta al giorno alle 06:00
@@ -615,16 +615,28 @@ export function componiHealth(giornoCheck: string | null, righe: HealthRiga[], a
   const perChiave = new Map<string, HealthRiga>();
   for (const r of [...righe].sort((a, b) => a.day.localeCompare(b.day))) perChiave.set(r.k, r);
   const rank = (s: string) => (s === 'bad' || s === 'error' ? 0 : s === 'warn' ? 1 : 2);
-  const rows = [...perChiave.values()].map(({ k, label, n, severity }) => ({ k, label, n, severity }))
+  const rows = [...perChiave.values()].map(({ k, label, n, severity, day }) => ({ k, label, n, severity, day }))
     .sort((a, b) => rank(a.severity) - rank(b.severity) || a.k.localeCompare(b.k));
   return { day: giornoCheck, rows, fermo: checkFermo(giornoCheck, adessoMs) };
 }
-/** Conteggi della card e dei KPI di Salute dalle stesse righe: `error` conta come da sistemare. */
-export function contaHealth(rows: HealthRow[]) {
+/** Conteggi della card e dei KPI di Salute dalle stesse righe: `error` conta come da sistemare. Una riga ok rimasta a
+ *  ieri dopo le 07:00 UTC (a quell'ora ogni scrittore giornaliero ha gia' girato) non e' un ok di oggi: sta in `nonAggiornate`. */
+export function contaHealth(rows: HealthRow[], adessoMs: number) {
+  const d = new Date(adessoMs), oggi = giornoUtc(adessoMs), tardi = d.getUTCHours() * 60 + d.getUTCMinutes() >= 420;
+  const vecchia = (r: HealthRow) => tardi && !!r.day && r.day < oggi;
   const bad = rows.filter((r) => r.severity === 'bad' || r.severity === 'error');
   const warn = rows.filter((r) => r.severity === 'warn');
-  const ok = rows.filter((r) => r.severity === 'ok');
-  return { bad, warn, ok };
+  const ok = rows.filter((r) => r.severity === 'ok' && !vecchia(r));
+  const nonAggiornate = rows.filter((r) => r.severity === 'ok' && vecchia(r));
+  return { bad, warn, ok, nonAggiornate };
+}
+/** Stato della card: `affidabile` = c'e' un giro di ce-guard letto e ce-guard non e' fermo. Solo allora numeri, barra,
+ *  legenda e KPI valgono come stato di adesso; e solo allora, senza righe rosse o arancio, la card dice "Tutto in ordine". */
+export function statoHealth(h: HealthLatest, adessoMs: number) {
+  const { bad, warn } = contaHealth(h.rows, adessoMs);
+  const overall = !h.day ? 'nd' : bad.length ? 'bad' : warn.length || h.fermo ? 'warn' : 'ok';
+  const label = h.errore ? 'check non leggibile' : !h.day ? 'nessun check letto' : h.fermo ? 'check fermo' : bad.length ? 'Da sistemare' : warn.length ? 'Da tenere d’occhio' : 'Tutto in ordine';
+  return { overall, label, affidabile: !!h.day && !h.fermo };
 }
 // PURE:health-latest (fine)
 export async function fetchHealthLatest(): Promise<HealthLatest> {
