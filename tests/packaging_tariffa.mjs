@@ -51,6 +51,7 @@ ok('ce-guard: check WARN ce_packaging_taratura sull\'ultimo mese FINITO in uso, 
   /read\('v_ce_packaging_tariffa'/.test(GUARD) && /\.eq\('in_uso', true\)/.test(GUARD)
   && /N\(r\.year\) \* 12 \+ N\(r\.month\) < chiaveMese/.test(GUARD)
   && /add\('ce_packaging_taratura'[\s\S]{0,400}tarProblemi\.length, 'warn'\)/.test(GUARD));
+ok('ce-guard: nei primi 20 giorni salta il mese appena finito (spese non ancora caricate)', /now\.getUTCDate\(\) < 20 \? 1 : 0/.test(GUARD));
 ok('ce-guard: soglie 25% sul mese prima e 4 mesi senza acquisti',
   /Math\.abs\(N\(tarUlt\.variazione_tariffa\)\) > 0\.25/.test(GUARD) && /N\(tarUlt\.mesi_senza_acquisti\) >= 4/.test(GUARD));
 

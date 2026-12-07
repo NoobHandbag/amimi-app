@@ -389,7 +389,9 @@ Deno.serve(async (req) => {
   // tariffa mossa di oltre il 25% sul mese prima (una spesa sbagliata in PACKAGING, o un grosso ordine di scorta da
   // guardare) oppure 4 o piu' mesi senza acquisti PACKAGING (il packaging finisce in altre categorie e la tariffa si
   // svuota). WARN: il CE non e' sbagliato di un euro preciso, va guardato.
-  const chiaveMese = YEAR * 12 + (now.getUTCMonth() + 1);
+  // Nei primi 20 giorni il mese appena finito di solito non ha ancora le spese caricate (carico mensile, settimane
+  // dopo): si guarda quello prima, altrimenti la tariffa senza acquisti accenderebbe un falso WARN (Gate 2 del 07-12).
+  const chiaveMese = YEAR * 12 + (now.getUTCMonth() + 1) - (now.getUTCDate() < 20 ? 1 : 0);
   const { data: tarRows } = read('v_ce_packaging_tariffa', await sb.from('v_ce_packaging_tariffa')
     .select('year, month, tariffa, variazione_tariffa, mesi_senza_acquisti').eq('in_uso', true)
     .order('year', { ascending: false }).order('month', { ascending: false }).limit(3));
