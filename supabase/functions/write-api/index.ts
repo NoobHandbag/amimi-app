@@ -29,8 +29,12 @@
 // `order_update`: corregge quantita', costo, nota e consegna di una riga senza arrivi e non WIP, invece di cancella e rifai.
 //
 // v31 (2026-12-03): `sale_swap`, parte dei pezzi di una vendita era un altro prodotto: due aggiustamenti gemelli, dry_run default.
+//
+// v32 (2026-12-07, migr 0224): modulo storico, due azioni nuove e additive. `clienti_storico_load` (clienti del vecchio
+// store ami-milano.com, email solo in hash) e `ce_storico_load` (CE consuntivo per mese e voce fino al 2025): dry_run
+// default, tutto o niente, upsert sulla chiave naturale, change_log senza hash. Validazione pura in ./lib.ts.
 import { createClient } from 'jsr:@supabase/supabase-js@2';
-import { num, isoDate, todayRome, ymFromIso, tok, cnorm, VALID_CATEGORIE } from './lib.ts';
+import { num, isoDate, todayRome, ymFromIso, tok, cnorm, VALID_CATEGORIE, validaClienteStorico, validaCeStorico } from './lib.ts';
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -1405,6 +1409,111 @@ async function handle(req: Request): Promise<Response> {
   // nessuno stub). Nel client web e' dead code (OrderForm non e' montato): disabilitato, si passa
   // da order_multi anche per una riga sola.
   if (action === 'order') return json({ error: "azione 'order' disabilitata: usa order_multi (il CODICE lo deriva/risolve il server)" }, 400);
+
+  // v32 (2026-12-07, migr 0224): modulo storico. Caricamento UNA TANTUM di cio' che l'app non ha mai avuto: le clienti
+  // del vecchio store (email SOLO in hash) e il CE consuntivo per mese fino al 2025. dry_run e' il DEFAULT (Regola
+  // Ferrea 2: prima l'anteprima, poi si scrive con dry_run:false esplicito); tutto o niente (una riga respinta respinge
+  // il carico, prima di qualunque scrittura); upsert sulla chiave naturale (Regola 20: un secondo invio non duplica).
+  // change_log: per i clienti SOLO conteggi e firma del carico, mai gli hash (change_log e' leggibile da anon); per il
+  // CE le righe scritte e, in before, i valori che c'erano.
+  if (action === 'clienti_storico_load' || action === 'ce_storico_load') {
+    const clienti = action === 'clienti_storico_load';
+    const tabella = clienti ? 'clienti_storico' : 'ce_storico';
+    const dryRaw = payload.dry_run;
+    const dryRun = !(dryRaw === false || dryRaw === 'false');
+    if (!chi) return json({ error: 'chi mancante: un caricamento storico deve avere un nome' }, 422);
+    const fonte = typeof payload.fonte === 'string' ? payload.fonte.trim() : '';
+    if (fonte.length < 3 || fonte.length > 200) return json({ error: 'fonte mancante: 3-200 caratteri (file e data)' }, 422);
+    const MAX = clienti ? 5000 : 1000;
+    const righeIn = Array.isArray(payload.righe) ? payload.righe : null;
+    if (!righeIn || righeIn.length === 0) return json({ error: 'righe mancanti' }, 422);
+    if (righeIn.length > MAX) return json({ error: `troppe righe: ${righeIn.length} (massimo ${MAX} per chiamata)` }, 422);
+    const chiave = (p: Record<string, unknown>) => (clienti ? String(p.email_hash) : `${p.year}-${p.month}-${p.voce}`);
+    const respinte: { i: number; motivo: string }[] = [];
+    const pulite: Record<string, unknown>[] = [];
+    const chiavi = new Set<string>();
+    righeIn.forEach((r: unknown, i: number) => {
+      const v = clienti ? validaClienteStorico(r) : validaCeStorico(r);
+      if ('motivo' in v) { respinte.push({ i, motivo: v.motivo }); return; }
+      const riga = v.riga as Record<string, unknown>;
+      const k = chiave(riga);
+      if (chiavi.has(k)) { respinte.push({ i, motivo: 'riga doppia nel carico (stessa chiave di una riga precedente)' }); return; }
+      chiavi.add(k);
+      pulite.push(riga);
+    });
+    if (respinte.length) {
+      return json({ error: `${respinte.length} righe respinte su ${righeIn.length}: il carico non e' stato scritto`, dry_run: dryRun, respinte: respinte.slice(0, 50) }, 422);
+    }
+    // righe gia' presenti (diventano aggiornamenti): letture a pezzi sulle sole chiavi del carico, mai la tabella
+    // intera (Regola 20 b); una lettura fallita ferma tutto (a); una lettura si ritenta una volta (d)
+    const esistenti = new Map<string, Record<string, unknown>>();
+    if (clienti) {
+      // 100 chiavi per lettura: 100 hash da 64 caratteri stanno sotto gli 8 KB di URL dei proxy (Gate 2 C11)
+      const hs = pulite.map((p) => String(p.email_hash));
+      for (let i = 0; i < hs.length; i += 100) {
+        const { data, error } = await retryOnce(() => sb.from('clienti_storico').select('email_hash').in('email_hash', hs.slice(i, i + 100)));
+        if (error) return json({ error: `lettura di clienti_storico fallita: ${error.message}`, guard_unavailable: true }, 503);
+        for (const d of data ?? []) esistenti.set(String(d.email_hash), d);
+      }
+    } else {
+      const anni = [...new Set(pulite.map((p) => Number(p.year)))];
+      for (const anno of anni) {
+        // un anno ha al massimo 12 x 25 = 300 righe: sotto il tetto di 1.000 di PostgREST, e lo si verifica
+        const { data, error } = await retryOnce(() => sb.from('ce_storico').select('year, month, voce, importo, fonte, chi, caricato_at').eq('year', anno).range(0, 999));
+        if (error) return json({ error: `lettura di ce_storico fallita: ${error.message}`, guard_unavailable: true }, 503);
+        if ((data ?? []).length > 300) return json({ error: `ce_storico ha ${(data ?? []).length} righe per il ${anno}: piu' di 12 mesi x 25 voci, lettura non affidabile` }, 503);
+        for (const d of data ?? []) esistenti.set(chiave(d), d);
+      }
+    }
+    const aggiornate = [...chiavi].filter((k) => esistenti.has(k)).length;
+    // l'upsert non cancella: righe gia' in tabella che il carico non contiene restano (un file corretto che toglie una
+    // cliente la lascia). Si dichiarano nell'anteprima (Gate 2 C2); per i clienti col conteggio head:true della tabella.
+    let assenti = 0;
+    if (clienti) {
+      const { count, error } = await retryOnce(() => sb.from('clienti_storico').select('email_hash', { count: 'exact', head: true }));
+      if (error || count == null) return json({ error: `conteggio di clienti_storico fallito: ${error?.message ?? 'nessun conteggio'}`, guard_unavailable: true }, 503);
+      assenti = count - aggiornate;
+    } else {
+      assenti = [...esistenti.keys()].filter((k) => !chiavi.has(k)).length;
+    }
+    const firma = (await sha256hex(JSON.stringify(pulite))).slice(0, 16);
+    const riepilogo: Record<string, unknown> = { tabella, righe: pulite.length, nuove: pulite.length - aggiornate, aggiornate, gia_in_tabella_non_nel_carico: assenti, fonte, firma };
+    if (clienti) {
+      riepilogo.ordini = pulite.reduce((s, p) => s + Number(p.n_ordini), 0);
+      riepilogo.ordini_validi = pulite.reduce((s, p) => s + Number(p.n_ordini_validi), 0);
+      riepilogo.lordo = Math.round(pulite.reduce((s, p) => s + Number(p.lordo), 0) * 100) / 100;
+      riepilogo.clienti_con_2_ordini = pulite.filter((p) => Number(p.n_ordini) >= 2).length;
+      riepilogo.dal = pulite.map((p) => String(p.primo_ordine)).sort()[0];
+      riepilogo.al = pulite.map((p) => String(p.ultimo_ordine)).sort().slice(-1)[0];
+    } else {
+      // anteprima leggibile: per anno e voce il totale dell'anno e quanti mesi ci sono
+      const per: Record<string, Record<string, { totale: number; mesi: number }>> = {};
+      for (const p of pulite) {
+        const a = String(p.year), vo = String(p.voce);
+        per[a] ??= {};
+        per[a][vo] ??= { totale: 0, mesi: 0 };
+        per[a][vo].totale = Math.round((per[a][vo].totale + Number(p.importo)) * 100) / 100;
+        per[a][vo].mesi += 1;
+      }
+      riepilogo.per_anno = per;
+    }
+    if (dryRun) return json({ ok: true, dry_run: true, ...riepilogo });
+
+    // UN solo upsert per tutto il carico (al massimo 5.000 righe, circa 1 MB): un'istruzione sola, quindi tutto o niente
+    // anche in scrittura (Gate 2 C1: a pezzi un errore a meta' lasciava dentro una parte del carico).
+    const ora = new Date().toISOString();
+    const tutte = pulite.map((p) => ({ ...p, fonte, chi, caricato_at: ora }));
+    const { error: errUp } = await sb.from(tabella).upsert(tutte, { onConflict: clienti ? 'email_hash' : 'year,month,voce' });
+    if (errUp) {
+      await logp(tabella, `load:${firma}`, `${action}_fallito`, { ...riepilogo, errore: errUp.message });
+      return json({ error: `scrittura fallita, niente scritto: ${errUp.message} (ripetere lo stesso carico e' sicuro: upsert)` }, 500);
+    }
+    const scritte = tutte.length;
+    const prima = clienti ? undefined : { righe: [...esistenti.values()].filter((d) => chiavi.has(chiave(d))) };
+    const dopo = clienti ? riepilogo : { ...riepilogo, righe: pulite };
+    const { error: errLog } = await logp(tabella, `load:${firma}`, action, dopo, prima);
+    return json({ ok: true, dry_run: false, ...riepilogo, scritte, audit: errLog ? `change_log non scritto: ${errLog.message}` : 'change_log ok' });
+  }
 
   // --- generic insert (purchase/gift/b2b/product) ---
   const table = TABLES[action];
