@@ -1,4 +1,4 @@
--- 0219: voce "Materiali e origine" di lead_knowledge allineata alla line sheet 2026 (pagina amimi-trade v8,
+-- 0220: voce "Materiali e origine" di lead_knowledge allineata alla line sheet 2026 (pagina amimi-trade v8,
 -- migr 0203 e 0206). Residuo del caso 24 di CASI_APERTI, chiuso il 07-12-2026 su incarico di Dan.
 -- La voce del 25-09 (migr 0145) nominava Maria, Valentina e le cover, che dal 20-11 non sono piu' nella line sheet:
 -- un'email poteva proporre a un negozio modelli che non puo' ordinare. Restano i sei modelli della line sheet e la
@@ -19,6 +19,6 @@ begin
       and contenuto like '%NON nominare mai l''India%';
   select count(*) into n_old from lead_knowledge
     where titolo like 'Materiali e origine%' and contenuto ~ 'Maria|Valentina|Laptop Cover|Sunglass Cover|Airpod Cover';
-  if n_ok <> 1 then raise exception '0219: attesa 1 voce "Materiali e origine" allineata, trovate %', n_ok; end if;
-  if n_old <> 0 then raise exception '0219: restano % voci "Materiali e origine" con Maria, Valentina o le cover', n_old; end if;
+  if n_ok <> 1 then raise exception '0220: attesa 1 voce "Materiali e origine" allineata, trovate %', n_ok; end if;
+  if n_old <> 0 then raise exception '0220: restano % voci "Materiali e origine" con Maria, Valentina o le cover', n_old; end if;
 end $$;

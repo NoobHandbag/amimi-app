@@ -911,13 +911,14 @@ console.log('== v20 (24-11): niente riga di opt-out nelle email della sequenza (
   t('v20-2 edge: niente OPT_OUT_IT/EN ne\' CHIUSURA_RE; il prompt dice di finire con la firma', !/OPT_OUT_IT|OPT_OUT_EN|CHIUSURA_RE/.test(src) && src.includes('Niente riga di opt-out ("no grazie") in fondo'));
   t('v20-3 il "no grazie" di un negozio resta un opt-out riconosciuto dal giro', classificaInbound(msg({ testo: 'No grazie.' })) === 'opt_out');
 }
-console.log('== v21 (07-12): line sheet 2026 nel prompt, "Materiali e origine" coi soli modelli della line sheet (migr 0219) ==');
+console.log('== v21 (07-12): line sheet 2026 nel prompt, "Materiali e origine" coi soli modelli della line sheet (migr 0220) ==');
 {
-  const sql219 = readFileSync(`${ROOT}supabase/migrations/0219_lead_materiali_ls26.sql`, 'utf8').replace(/\r\n/g, '\n').replace(/^\s*--[^\n]*$/gm, '');
+  const sql219 = readFileSync(`${ROOT}supabase/migrations/0220_lead_materiali_ls26.sql`, 'utf8').replace(/\r\n/g, '\n').replace(/^\s*--[^\n]*$/gm, '');
   const [upd219, do219 = ''] = sql219.split('do $$');
   const testo219 = (upd219.match(/contenuto = '((?:[^']|'')*)'/)?.[1] ?? '').replace(/''/g, "'");
   t('v21-1 prompt: la regola 4 nomina la line sheet 2026, non piu\' la v7 della migr 0149', src.includes("'4. Listino wholesale e condizioni commerciali sono pubblicati nella line sheet 2026 (pagina amimi-trade dal 20-11-2026)") && !/line sheet \(v7, migr 0149\)/.test(src));
-  t('v21-2 migr 0219: i sei modelli della line sheet, niente Maria, Valentina ne\' cover; cotone mai Italia, India mai nominata', /^Le borse in pelle della line sheet \(Lea, Lea in cavallino, Lea Maxi\) e Agata e Annie sono fatte in Italia/.test(testo219) && /Nina e Nina Maxi sono fatte a mano in cotone 100% naturale: NON scrivere mai che sono fatte in Italia e NON nominare mai l'India\./.test(testo219) && !/Maria|Valentina|Cover/.test(testo219));
-  t('v21-3 migr 0219: una sola voce per titolo, template e bozze intatti; controllo finale con 2 RAISE', (upd219.match(/\bupdate\b/g) ?? []).length === 1 && /where titolo like 'Materiali e origine%';/.test(upd219) && !/lead_drafts|lead_sequences/.test(sql219) && (do219.match(/raise exception/g) ?? []).length === 2 && /if n_ok <> 1 then raise/.test(do219) && /if n_old <> 0 then raise/.test(do219));}
+  t('v21-2 migr 0220: i sei modelli della line sheet, niente Maria, Valentina ne\' cover; cotone mai Italia, India mai nominata', /^Le borse in pelle della line sheet \(Lea, Lea in cavallino, Lea Maxi\) e Agata e Annie sono fatte in Italia/.test(testo219) && /Nina e Nina Maxi sono fatte a mano in cotone 100% naturale: NON scrivere mai che sono fatte in Italia e NON nominare mai l'India\./.test(testo219) && !/Maria|Valentina|Cover/.test(testo219));
+  t('v21-3 migr 0220: una sola voce per titolo, template e bozze intatti; controllo finale con 2 RAISE', (upd219.match(/\bupdate\b/g) ?? []).length === 1 && /where titolo like 'Materiali e origine%';/.test(upd219) && !/lead_drafts|lead_sequences/.test(sql219) && (do219.match(/raise exception/g) ?? []).length === 2 && /if n_ok <> 1 then raise/.test(do219) && /if n_old <> 0 then raise/.test(do219));
+}
 console.log(`\n${ok} ok, ${ko} KO`);
 process.exit(ko ? 1 : 0);
