@@ -5,6 +5,7 @@ import type { AiCampo, MatAcquisto, MatAsset, MatCatalogo, MatFornitore, MatGrup
 import Icon from '../components/Icon';
 import AppBar from '../components/AppBar';
 import { toast } from '../lib/toast';
+import '../styles/screens/materiali.css';
 
 // Sezione "Materie prime" (modulo mat_*, migr 0140 + 0144): il catalogo dei materiali offerti o acquistati dai
 // fornitori di pelli, tessuti, nastri e accessori, in stile vetrina, con scheda, fornitori e (Fase 2) i form di
@@ -20,7 +21,13 @@ const tinta = (cat: string): [string, string] => TINTA[cat] ?? ['#b8b8b8', '#8a8
 const isImg = (a: MatAsset) => a.tipo === 'foto' && /^image\//.test(a.mime ?? '');
 const oggi = () => new Date().toISOString().slice(0, 10);
 
+// Tema A, PR 18 del piano (caso 44, Dan 07-12 "decidi tu"): le tessere senza foto sono grigie, col nome della categoria
+// in inchiostro, come il resto del tema (un colore solo per gli esiti). Ginevra usa la schermata ogni giorno: per tornare
+// ai colori delle categorie di prima (TINTA, quelli del select Notion) basta TINTE_CATEGORIA = true e un deploy.
+const TINTE_CATEGORIA = false;
+
 function Segno({ cat, label, big }: { cat: string; label: string; big?: boolean }) {
+  if (!TINTE_CATEGORIA) return <div className={`mat-img mat-segno${big ? ' big' : ''}`}>{label}</div>;
   const [c1, c2] = tinta(cat);
   return <div className="mat-img" style={{ background: `linear-gradient(150deg, ${c1}, ${c2})`, fontSize: big ? 15 : 12 }}>{label}</div>;
 }
@@ -154,7 +161,7 @@ function NuovoMateriale({ chi, settings, fornitori, gruppi, onBack, onSaved }: {
   };
 
   return (
-    <div className="screen">
+    <div className="screen scr-materiali">
       <AppBar title="Nuovo materiale" onBack={onBack} backLabel="Catalogo" />
       <AiBox files={files} setFiles={setFiles} testo={testo} setTesto={setTesto} busy={busy} onCompila={compila} abilitato={settings.ai} avviso={avviso} />
       {files.some((fl) => fl.type.startsWith('image/')) && (
@@ -238,7 +245,7 @@ function NuovoFornitore({ chi, settings, fornitori, onBack, onSaved }: { chi: st
   };
   const campi: [keyof typeof f, string][] = [['nome', 'Nome corto (es. Vicenza Pelli)'], ['ragione_sociale', 'Ragione sociale'], ['categoria_principale', 'Cosa vende (es. pelli stampate)'], ['email', 'Email'], ['telefono', 'Telefono'], ['referente', 'Referente'], ['indirizzo', 'Indirizzo'], ['piva_vat', 'P.IVA'], ['deposito_luogo', 'Deposito / luogo'], ['condizioni_pagamento', 'Condizioni di pagamento'], ['note', 'Note']];
   return (
-    <div className="screen">
+    <div className="screen scr-materiali">
       <AppBar title="Nuovo fornitore" onBack={onBack} backLabel="Fornitori" />
       <AiBox files={files} setFiles={setFiles} testo={testo} setTesto={setTesto} busy={busy} onCompila={compila} abilitato={settings.ai} avviso={avviso} />
       <div className="card mat-form">
@@ -307,7 +314,7 @@ function Scheda({ g, acquisti, materialiFornitore, settings, chi, onBack, onChan
   };
 
   return (
-    <div className="screen">
+    <div className="screen scr-materiali">
       <AppBar title={g.materiale} onBack={onBack} backLabel="Catalogo" />
       {foto.length > 0
         ? <div className="mat-photos">{foto.map((a) => urls[a.path] ? <a key={a.id} href={urls[a.path]} target="_blank" rel="noreferrer"><img src={urls[a.path]} alt={a.titolo ?? ''} /></a> : null)}</div>
@@ -476,9 +483,9 @@ export default function Materiali({ chi, onBack, onProdotti }: { chi: string; on
     </div>
   );
 
-  if (session === 'loading') return <div className="screen"><AppBar title="Materie prime" onBack={onBack} /><p className="muted center">Controllo l&#8217;accesso…</p></div>;
+  if (session === 'loading') return <div className="screen scr-materiali"><AppBar title="Materie prime" onBack={onBack} /><p className="muted center">Controllo l&#8217;accesso…</p></div>;
   if (session === 'out') return (
-    <div className="screen">
+    <div className="screen scr-materiali">
       <AppBar title="Materie prime" onBack={onBack} backLabel="Home" />
       {segmented}
       <div className="cs-login">
@@ -504,7 +511,7 @@ export default function Materiali({ chi, onBack, onProdotti }: { chi: string; on
   if (selected) return <Scheda g={selected} acquisti={acquisti} materialiFornitore={materialiDelFornitore} settings={settings} chi={chi} onBack={() => setSel(null)} onChanged={reload} />;
 
   return (
-    <div className="screen">
+    <div className="screen scr-materiali">
       <AppBar title="Materie prime" onBack={onBack} backLabel="Home" />
       {segmented}
       <div className="seg wrap" style={{ marginBottom: 10 }}>
