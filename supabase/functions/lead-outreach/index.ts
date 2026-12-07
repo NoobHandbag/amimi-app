@@ -23,6 +23,8 @@
 // v19 (2026-11-24, Giovanni e Dan: "voi" in tutta la sequenza, migr 0208): la presentazione del tocco 1 e' quella che
 // Giovanni scrive a mano; registro "voi" (al team del negozio), riga di opt-out al plurale, un breve paragrafo personale
 // (2-3 frasi) invece di una frase; avvisiContenuto segnala anche cotone o tessuto legati a Milano.
+// v21 (2026-12-07, CASI_APERTI 24): la regola 4 del prompt nomina la line sheet 2026 (pagina amimi-trade dal 20-11)
+// invece della v7 del 02-10 (migr 0149); nessun'altra modifica.
 // v20 (2026-11-24, Dan: "togli l'ultima riga come ha fatto lui, ignora la privacy", migr 0209): niente riga di opt-out
 // nelle email della sequenza (template, prompt, completaTesto) e l'invio non la chiede piu'. Il "no grazie" di un negozio
 // resta un opt-out riconosciuto dal giro; la chiusura del tocco 4 resta nel testo.
@@ -935,7 +937,7 @@ function buildPrompt(p: { lingua: 'it' | 'en'; negozio: Record<string, unknown>;
     '1. Usa SOLO i fatti nei blocchi NEGOZIO, AMIMI e LINK. Nessun numero, prezzo, condizione, nome o data che non sia scritto li\'.',
     '2. Un breve paragrafo personale sul negozio (due o tre frasi), preso dal NEGOZIO (gancio, brand affini, stile, dove si trova): cosa hai notato e perche\' Amimì sta bene nella loro selezione. Se non c\'e\' niente di specifico, scrivi [DA VERIFICARE: gancio personale] al suo posto.',
     '3. Obiettivo della email: fargli guardare la line sheet e fissare un appuntamento (in negozio o in showroom a Milano). Chiudi con una domanda semplice.',
-    '4. Listino wholesale e condizioni commerciali sono pubblicati nella line sheet (v7, migr 0149): nell\'email rimanda al link e NON riscrivere il listino, ANCHE SE il template lo fa. Puoi citare al massimo UN dato delle condizioni, solo se e\' scritto identico nel blocco AMIMI (per esempio il primo ordine da 12 pezzi). Mai sconti, percentuali, margini o credito al negozio. Il conto vendita non esiste piu\': non proporlo.',
+    '4. Listino wholesale e condizioni commerciali sono pubblicati nella line sheet 2026 (pagina amimi-trade dal 20-11-2026): nell\'email rimanda al link e NON riscrivere il listino, ANCHE SE il template lo fa. Puoi citare al massimo UN dato delle condizioni, solo se e\' scritto identico nel blocco AMIMI (per esempio il primo ordine da 12 pezzi). Mai sconti, percentuali, margini o credito al negozio. Il conto vendita non esiste piu\': non proporlo.',
     '4b. L\'email parte SENZA allegati: non scrivere "in allegato" o "le allego". Non dare per scontata una telefonata precedente ("come anticipato", "come da telefonata"), anche se il template lo dice.',
     '5. Il cotone NON e\' fatto in Italia: "Made in Italy" o "in Italia" solo per la pelle. Non nominare mai l\'India.',
     `6. Line sheet: ${p.linesheet ? `inserisci questo link esatto: ${p.linesheet}` : 'il link non esiste ancora: scrivi [DA VERIFICARE: link line sheet] dove andrebbe'}.`,
