@@ -14,7 +14,7 @@
 --      resta chiusa (42501) e la sua colonna nuova pure; v_health si legge e ha le due righe nuove
 --   U  da authenticated: execute = 42501 (non serve all'app), v_health si legge
 --   V  v_health: 15 righe dalla migr 0190 (14 con la 0181, piu' stock_fermo), le 12 di prima ci sono ancora, storage_mb e
---      db_mb con gravita' coerente con le soglie 700 e 400
+--      db_mb con gravita' coerente con le soglie 50000 e 4000 (migr 0219)
 do $t$
 declare
   r name;
@@ -55,11 +55,11 @@ begin
     raise exception 'KO V: una delle 12 righe di prima manca';
   end if;
   select n, severity into v_storage, v_sev from v_health where k = 'storage_mb';
-  if v_storage is null or v_storage <= 0 or v_sev is distinct from (case when v_storage >= 700 then 'warn' else 'ok' end) then
+  if v_storage is null or v_storage <= 0 or v_sev is distinct from (case when v_storage >= 50000 then 'warn' else 'ok' end) then
     raise exception 'KO V: storage_mb = % %', v_storage, v_sev;
   end if;
   select n, severity into v_db, v_sev from v_health where k = 'db_mb';
-  if v_db is null or v_db <= 0 or v_sev is distinct from (case when v_db >= 400 then 'warn' else 'ok' end) then
+  if v_db is null or v_db <= 0 or v_sev is distinct from (case when v_db >= 4000 then 'warn' else 'ok' end) then
     raise exception 'KO V: db_mb = % %', v_db, v_sev;
   end if;
 
