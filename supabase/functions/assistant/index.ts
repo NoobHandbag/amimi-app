@@ -11,9 +11,10 @@
 // una era il venduto di sempre, nessuna uguale al CE (dettaglio nel changelog del repo hub: questo repo e' pubblico,
 // qui niente incassi veri). PIN-gated come ask-data. Nessuna scrittura da nessuna parte.
 import { createClient } from 'jsr:@supabase/supabase-js@2';
+import { utenteTeam } from '../_shared/accesso.ts';
 import Anthropic from 'npm:@anthropic-ai/sdk@1.8.0';
 
-const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
+const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
 const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { ...cors, 'Content-Type': 'application/json' } });
 // 2026-09-14 (audit gate, B65): una lettura fallita si ritenta UNA volta dopo 1,5 s, poi si dichiara (503). Prima un
 // 504 su app_config/app_guides usciva come "PIN errato"/"guida non caricata" e uno su ask_select/v_inventory come
@@ -60,9 +61,9 @@ Key relations (use the views, they are live):
 - v_reorder(codice, item, variant, image_url, giacenza, disponibili, on_shopify, venduto_60d, in_arrivo, giorni_stock)  -- what to reorder
 - v_ce_amimi_summary(year, month, online_lordo, online_netto, offline_lordo, offline_netto, b2b_lordo, b2b_netto, omni_netto, cogs, packaging, commissioni, logistica_var, resi, salari, tasse, logistica_mag, opex, eventi, marketing, mc1, mc2, base_compenso_soci, compenso_soci)  -- Amimì brand P&L (ONLY when the user asks for the brand / "solo Amimì"); brand sales start month 2
 - v_ce_totale(year, month, online_lordo, online_netto, online_pezzi, offline_lordo, offline_netto, offline_pezzi, b2b_lordo, b2b_netto, b2b_pezzi, omni_netto, cogs, ... same columns as above)  -- whole-business P&L, native/live, incl. January. DEFAULT for any P&L / conto economico / margini question (the app screens open on Totale). In both views costs are NEGATIVE; compenso_soci = partner compensation (rate from table ce_compensi_soci x base_compenso_soci; base = net sales ex VAT, net of refunds, without gifts_offline kind 'vendita_fuori_fatturato') is a VARIABLE cost already INSIDE mc1 and mc2: mc1 = omni_netto + cogs + packaging + commissioni + logistica_var + resi + compenso_soci. In v_ce_totale omni_netto also contains the historical sales collected outside official revenue (gifts_offline kind 'vendita_fuori_fatturato'), which base_compenso_soci leaves out; gifts have price 0.
-- qromo_sales(data date, codice, item, variant, quantita, prezzo, nome, cognome, year, month)  -- in-person POS sales (Qromo); prezzo is the ROW total, VAT-inclusive: use SUM(prezzo), never prezzo*quantita (the P&L does the same)
-- gifts_offline(year, month, data date, codice, nome, cognome, quantita, prezzo, cogs, kind)  -- offline rows outside Qromo/Shopify; prezzo and cogs are ROW totals (do not multiply by quantita), prezzo VAT-inclusive; kind = 'gift' (price 0), 'vendita_manuale' (manual sale), 'vendita_fuori_fatturato' (historical sale collected outside official revenue), 'rettifica' (stock out, no sale)
-- shopify_orders(order_id, created_at_shop, customer_name, gross_total, net_total, discount_total, year, month)  -- created_at_shop is a UTC timestamp: for a day in Italy (oggi, ieri, a date) ALWAYS use (created_at_shop AT TIME ZONE 'Europe/Rome')::date
+- qromo_sales(data date, codice, item, variant, quantita, prezzo, year, month)  -- in-person POS sales (Qromo); prezzo is the ROW total, VAT-inclusive: use SUM(prezzo), never prezzo*quantita (the P&L does the same)
+- gifts_offline(year, month, data date, codice, quantita, prezzo, cogs, kind)  -- offline rows outside Qromo/Shopify; prezzo and cogs are ROW totals (do not multiply by quantita), prezzo VAT-inclusive; kind = 'gift' (price 0), 'vendita_manuale' (manual sale), 'vendita_fuori_fatturato' (historical sale collected outside official revenue), 'rettifica' (stock out, no sale)
+- shopify_orders(order_id, created_at_shop, gross_total, net_total, discount_total, year, month)  -- created_at_shop is a UTC timestamp: for a day in Italy (oggi, ieri, a date) ALWAYS use (created_at_shop AT TIME ZONE 'Europe/Rome')::date
 - shopify_line_items(order_id, codice, lineitem_name, quantita, price, year, month)  -- online sales lines; no sale date here (created_at is the IMPORT time, never use it): for a day join shopify_orders on order_id
 - purchases(data date, codice, item, variant, quantita, costo_unitario, costo_totale, fornitore)
 - supplier_orders(fornitore, codice, item, variant, qty_ordered, qty_arrived, data_ordine, data_consegna)
@@ -79,7 +80,7 @@ GLOSSARY (business):
 - PER PRODUCT offline sales in a period = qromo_sales UNION ALL gifts_offline with kind IN ('vendita_manuale','vendita_fuori_fatturato'), filtered on year and month. Per product online = shopify_line_items.
 - units sold per product of ALL TIME = shopify_sold + qromo_sold + b2b_venduto (from v_inventory). For a period, use the sales tables filtered on year and month instead.
 - "disponibili da vendere" = disponibili_da_vendere; "giacenza"/"a stock" = giacenza_attuale; "esaurito"/"stock zero" = disponibili_da_vendere <= 0.
-Rules: today's date is given with the question. A month named without a year means its most recent occurrence up to today (the current month included). NEVER use CURRENT_DATE, now() or interval arithmetic (the database clock is UTC): write literal dates computed from the given today's date, e.g. yesterday = data = '2026-11-26'. When the question names a month or a year, the SELECT MUST filter on it (year and month columns, or a range on the date column). Use ILIKE for free-text names. When the question is about specific products, ALWAYS include the "codice" column so the app can show photos. One SELECT only, no semicolons, no comments, no markdown.
+Rules: today's date is given with the question. A month named without a year means its most recent occurrence up to today (the current month included). NEVER use CURRENT_DATE, now() or interval arithmetic (the database clock is UTC): write literal dates computed from the given today's date, e.g. yesterday = data = '2026-11-26'. When the question names a month or a year, the SELECT MUST filter on it (year and month columns, or a range on the date column). Use ILIKE for free-text names. When the question is about specific products, ALWAYS include the "codice" column so the app can show photos. One SELECT only, no semicolons, no comments, no markdown. Customers' personal data (names, surnames, emails) is NOT readable: never select it; if asked for it, answer with counts or totals instead.
 ROUTING: if the question asks HOW TO USE the app (operational instructions: "come registro/aggiungo/faccio/cambio X", "dove trovo X", "come funziona X", "a cosa serve X"), do NOT produce SQL: set percorso to "howto" and sql to an empty string. Otherwise (data/numbers: sales, stock, expenses, P&L, ...) set percorso to "dati" and put ONE SELECT in sql.`;
 
 export const ISTRUZIONI_RISPOSTA = `Sei l'assistente dati di "Amimì" (borse artigianali). Chi legge non conosce i database: rispondi in ITALIANO, in modo chiaro e conciso (2-6 frasi).
@@ -605,7 +606,9 @@ Deno.serve(async (req) => {
   const { data: cfg, error: cfgErr } = await retryOnce(() => sb.from('app_config').select('pin_hash, ai_enabled, ai_actions_enabled').eq('id', 1).single());
   if (cfgErr) return readFailed('app_config', cfgErr.message);
   if (!cfg?.ai_enabled) return json({ ok: true, gated: true, testo: "L'assistente non è attivo." });
-  if (!cfg?.pin_hash || !body.pin || (await sha256hex(String(body.pin))) !== cfg.pin_hash) return json({ error: 'PIN errato' }, 401);
+  // 2026-12-07: PIN di servizio (cron, strumenti) oppure il login del team (la PWA, _shared/accesso.ts)
+  const pinOk = !!cfg?.pin_hash && !!body.pin && (await sha256hex(String(body.pin))) === cfg.pin_hash;
+  if (!pinOk && !(await utenteTeam(req))) return json({ error: 'PIN errato' }, 401);
 
   const question = String(body.domanda ?? body.question ?? '').trim();
   if (!question) return json({ error: 'domanda mancante' }, 422);

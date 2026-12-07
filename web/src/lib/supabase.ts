@@ -1,6 +1,4 @@
-import { createClient } from '@supabase/supabase-js';
-
-const url = import.meta.env.VITE_SUPABASE_URL as string;
-const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string;
-
-export const supabase = createClient(url, key, { auth: { persistSession: false } });
+// Dal 2026-12-07 l'app intera sta dietro il login del team: il client "principale" e' lo stesso client con la sessione
+// dell'utente (csClient), cosi' ogni lettura va a PostgREST col JWT (ruolo authenticated) e il ruolo anon non legge
+// piu' niente. Un client solo: niente seconda istanza di auth sullo stesso storage.
+export { csClient as supabase } from './csClient';

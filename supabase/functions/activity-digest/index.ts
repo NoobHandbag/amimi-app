@@ -5,8 +5,9 @@
 // attivita' recente" (dato falso ma plausibile nel feed) e un 504 su app_config diventava "PIN errato".
 // Ora ogni lettura ritenta una volta e poi risponde 503 con errore esplicito (Regola Ferrea 20).
 import { createClient } from 'jsr:@supabase/supabase-js@2';
+import { utenteTeam } from '../_shared/accesso.ts';
 
-const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
+const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
 const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { ...cors, 'Content-Type': 'application/json' } });
 // 2026-09-14 (audit gate): una lettura fallita si ritenta UNA volta dopo 1,5 s, poi si dichiara. Mai su scritture (qui non ce ne sono).
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -47,7 +48,9 @@ Deno.serve(async (req) => {
 
   const { data: cfg, error: cfgErr } = await retryOnce(() => sb.from('app_config').select('pin_hash').eq('id', 1).single());
   if (cfgErr) return readFailed('app_config', cfgErr.message);
-  if (!cfg?.pin_hash || !body.pin || (await sha256hex(String(body.pin))) !== cfg.pin_hash) return json({ error: 'PIN errato' }, 401);
+  // 2026-12-07: PIN di servizio (cron, strumenti) oppure il login del team (la PWA, _shared/accesso.ts)
+  const pinOk = !!cfg?.pin_hash && !!body.pin && (await sha256hex(String(body.pin))) === cfg.pin_hash;
+  if (!pinOk && !(await utenteTeam(req))) return json({ error: 'PIN errato' }, 401);
 
   // maybeSingle: chiave assente = needs_key (come prima); chiave NON LEGGIBILE = 503.
   const { data: flag, error: flagErr } = await retryOnce(() => sb.from('app_flags').select('value').eq('key', 'gemini_api_key').maybeSingle());

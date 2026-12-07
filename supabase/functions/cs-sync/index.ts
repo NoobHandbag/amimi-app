@@ -165,8 +165,9 @@
 //   conoscesse l'URL (caveat sicurezza). Ora le letture del tool passano dietro Supabase Auth (RLS
 //   authenticated) e la edge ritorna solo conteggi.
 import { createClient } from 'jsr:@supabase/supabase-js@2';
+import { utenteTeam } from '../_shared/accesso.ts';
 
-const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
+const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
 const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { ...cors, 'Content-Type': 'application/json' } });
 // 2026-09-13 (sweep incidente doppioni): PostgREST risponde 504 sul ~4% delle letture delle edge (Regola
 // Ferrea 20). Una LETTURA e' idempotente: UN solo ritentativo dopo 1,5 s, poi si dichiara l'errore. Mai
@@ -922,7 +923,9 @@ Deno.serve(async (req) => {
   const sb = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
 
   const { data: cfg } = await sb.from('app_config').select('pin_hash').eq('id', 1).single();
-  if (!cfg?.pin_hash || !body.pin || (await sha256hex(String(body.pin))) !== cfg.pin_hash) return json({ error: 'PIN errato' }, 401);
+  // 2026-12-07: PIN di servizio (cron, strumenti) oppure il login del team (la PWA, _shared/accesso.ts)
+  const pinOk = !!cfg?.pin_hash && !!body.pin && (await sha256hex(String(body.pin))) === cfg.pin_hash;
+  if (!pinOk && !(await utenteTeam(req))) return json({ error: 'PIN errato' }, 401);
 
   const action = String(body.action || 'poll');
   if (action !== 'poll' && action !== 'backfill_out' && action !== 'backfill_clean' && action !== 'backfill_stato' && action !== 'backfill_replyto' && action !== 'backfill_snippet' && action !== 'backfill_order_number' && action !== 'reapply_noise' && action !== 'reapply_spam' && action !== 'chat_autoclose') return json({ error: 'azione sconosciuta: ' + action }, 422);

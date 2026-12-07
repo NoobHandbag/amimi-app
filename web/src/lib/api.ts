@@ -1,4 +1,5 @@
 import { supabase } from './supabase';
+import { authHeaders } from './csClient';
 import { nowYear } from './helpers';
 import type { Evento } from './villaggio/paillettes';
 
@@ -28,7 +29,7 @@ export async function writeApi(action: string, payload: Record<string, unknown>,
   try {
     r = await fetch(FN, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', ...(await authHeaders()) },
       body: JSON.stringify({ action, payload, pin, chi, ...(force ? { force: true } : {}), ...(ctxId ? { ctx: ctxId } : {}) }),
     });
   } catch {
@@ -182,7 +183,7 @@ export async function fetchCeTotale(): Promise<CeTot[]> {
 
 export async function syncShopify(pin: string) {
   const r = await fetch((import.meta.env.VITE_SUPABASE_URL as string) + '/functions/v1/shopify-sync', {
-    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pin }),
+    method: 'POST', headers: { 'content-type': 'application/json', ...(await authHeaders()) }, body: JSON.stringify({ pin }),
   });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || `Errore ${r.status}`);
@@ -275,7 +276,7 @@ export async function fetchAdsPeriodo(): Promise<AdsPeriodo[]> {
  *  la stessa azione del cron delle 06:07 UTC. Senza token in app_config risponde {ok:true, skipped:'no_token'}. */
 export async function pullAds(pin: string, chi: string) {
   const r = await fetch((import.meta.env.VITE_SUPABASE_URL as string) + '/functions/v1/ads-sync', {
-    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ pin, chi, source: 'app' }),
+    method: 'POST', headers: { 'content-type': 'application/json', ...(await authHeaders()) }, body: JSON.stringify({ pin, chi, source: 'app' }),
   });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || `Errore ${r.status}`);
@@ -483,9 +484,9 @@ export async function fetchShopifyAlign(): Promise<ShopAlign[]> {
 }
 // 2026-09-14 (audit gate, B38): ogni non-2xx LANCIA. Prima il corpo dell'errore veniva restituito come
 // risposta e un sync_now fallito (502/503 fail-closed) diventava un toast verde "0 aggiornati".
-function fnCall(fn: string, body: Record<string, unknown>) {
+async function fnCall(fn: string, body: Record<string, unknown>) {
   return fetch((import.meta.env.VITE_SUPABASE_URL as string) + '/functions/v1/' + fn, {
-    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+    method: 'POST', headers: { 'content-type': 'application/json', ...(await authHeaders()) }, body: JSON.stringify(body),
   }).then(async (r) => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'Errore ' + r.status); return j; });
 }
 export const syncShopifyStock = (pin: string) => fnCall('shopify-stock', { action: 'sync', pin });

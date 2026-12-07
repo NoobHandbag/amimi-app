@@ -595,7 +595,8 @@ console.log('\n== shopify-sync: resync dei 45 giorni a pagine (v10) ==');
   if (SYNC.includes(IMPORT)) {
     const dir = mkdtempSync(join(tmpdir(), 'amimi-sync-edge-'));
     const f = join(dir, 'shopify-sync.mjs');
-    writeFileSync(f, stripTypeScriptTypes(SYNC.replace(IMPORT, 'const { createClient } = globalThis.__amimiSyncFinto;')), 'utf8');
+    // dal 2026-12-07 shopify-sync importa anche il cancello del login (_shared/accesso.ts): qui nessun utente, solo PIN
+    writeFileSync(f, stripTypeScriptTypes(SYNC.replace(IMPORT, 'const { createClient } = globalThis.__amimiSyncFinto;').replace("import { utenteTeam } from '../_shared/accesso.ts';", 'const utenteTeam = async () => null;')), 'utf8');
     globalThis.__amimiSyncFinto = { createClient: sbFinto };
     globalThis.Deno = { serve: (h) => { handler = h; }, env: { get: (k) => ({ SUPABASE_URL: 'http://supabase.finto', SUPABASE_SERVICE_ROLE_KEY: 'chiave-finta' })[k] } };
     try { await import(pathToFileURL(f).href); } finally { try { rmSync(dir, { recursive: true, force: true }); } catch { /* niente */ } }

@@ -12,7 +12,7 @@ name: db-backup
 #     solo quello del giorno 01, e lo script Drive la copia in "Amimi App Snapshots/Mensili (permanenti)".
 #
 # In ognuno dei due livelli ci sono DUE file (dall'11-10-2026):
-#  - JSON in chiaro: le 24 tabelle di scripts/db-backup.mjs, gia' leggibili con la chiave pubblica.
+#  - JSON in chiaro: le tabelle di scripts/db-backup.mjs, lette con la chiave di servizio (dal 2026-12-07).
 #  - DUMP COMPLETO cifrato (gpg AES256, secret BACKUP_PASSPHRASE): TUTTE le tabelle, anche quelle
 #    che nasceranno, senza elenchi da aggiornare a mano. E' cifrato perche' il repo e' pubblico e
 #    dentro ci sono dati di clienti. Senza la passphrase non si apre: va tenuta fuori da GitHub.
@@ -46,6 +46,10 @@ jobs:
           node-version: '20'
 
       - name: Esporta i DATI (24 tabelle in JSON)
+        # dal 2026-12-07 la chiave pubblica non legge piu' le tabelle: la chiave di servizio la prende lo script dalla
+        # Management API con questo token (scripts/chiave-servizio.mjs) e la maschera nei log
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
         run: node scripts/db-backup.mjs
 
       - name: Estrai la STRUTTURA (schema.sql)
