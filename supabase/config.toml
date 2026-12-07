@@ -126,7 +126,7 @@ verify_jwt = false
 verify_jwt = false
 
 # Tutte le altre edge vive (2026-12-07): ognuna fa il proprio controllo d'accesso (login del team, PIN di servizio, firma o token
-# propri), quindi verify_jwt resta false anche con un deploy lanciato senza --no-verify-jwt. tests/config_verify_jwt.mjs
+# propri), quindi verify_jwt resta false anche con un deploy lanciato senza --no-verify-jwt. tests/accesso_guardie.mjs
 # controlla che ogni cartella di supabase/functions abbia la sua sezione.
 [functions.activity-digest]
 verify_jwt = false

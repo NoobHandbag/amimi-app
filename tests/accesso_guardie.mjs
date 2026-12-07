@@ -35,15 +35,16 @@ for (const e of PWA_EDGE) {
 console.log('\n== PWA: niente PIN pubblico, un client solo ==');
 const walk = (d) => readdirSync(ROOT + d).flatMap((f) => { const p = d + '/' + f; return statSync(ROOT + p).isDirectory() ? walk(p) : [p]; });
 const WEB = walk('web/src').filter((p) => /\.(ts|tsx)$/.test(p));
-const conX = WEB.filter((p) => /pin\s*[:=]\s*'x'/.test(read(p)));
+const conX = WEB.filter((p) => /pin\s*[:=]\s*\{?\s*['"]x['"]/.test(read(p)));
 t('4  web/src: nessun pin \'x\'', conX.length === 0, conX.join(', '));
 t('5  lib/supabase.ts riesporta il client della sessione', /export \{ csClient as supabase \} from '\.\/csClient';/.test(read('web/src/lib/supabase.ts')));
 const createClients = WEB.filter((p) => /createClient\(/.test(read(p)));
 t('6  un solo createClient nel web (lib/csClient.ts)', createClients.length === 1 && createClients[0].endsWith('lib/csClient.ts'), createClients.join(', '));
 const APP = read('web/src/App.tsx');
+t('7b Villaggio a se stante: senza sessione solo LoginApp', /if \(session === 'out'\) return <LoginApp \/>/.test(read('web/src/VillaggioApp.tsx')));
 t('7  App: senza sessione solo LoginApp', /if \(session === 'out'\) return <LoginApp \/>;/.test(APP) && /return <AppInterna \/>;/.test(APP));
 const API = read('web/src/lib/api.ts');
-t('8  writeApi e fnCall mandano il token', (API.match(/\.\.\.\(await authHeaders\(\)\)/g) ?? []).length >= 4);
+t('8  writeApi e fnCall mandano il token', (API.match(/await authHeaders\(\)/g) ?? []).length >= 4 && /const auth = await authHeaders\(\);/.test(API));
 
 console.log('\n== mcp ==');
 const MCP = read('supabase/functions/mcp/index.ts');
@@ -60,6 +61,13 @@ t('12 0227: PIN casuale, nessun valore scritto, cron riletti da app_flags', /gen
 const M28 = read('supabase/migrations/0228_anon_non_legge.sql');
 t('13 0228: revoke ad anon su tabelle, sequenze e privilegi di default', /revoke select, insert, update, delete, truncate, references, trigger on all tables in schema public from anon/.test(M28)
   && /alter default privileges for role postgres in schema public revoke all on tables from anon/.test(M28));
+t('14 0227: la coda di pg_net (corpi col PIN dei cron) non e\' leggibile da anon, authenticated, ask_ro', /revoke select on net\.http_request_queue, net\._http_response from public, anon, authenticated, ask_ro;/.test(M27));
+t('15 0228: niente EXECUTE di PUBLIC sulle funzioni nuove', /alter default privileges for role postgres revoke execute on functions from public;/.test(M28));
+
+console.log('\n== backup: il repo e\' pubblico, nessun dato in chiaro ==');
+const BK = read('.github/workflows/db-backup.yml');
+t('16 artefatto quotidiano solo cifrato', !/path: db-backup\/\s*\n/.test(BK) && /path: db-backup-json\.tar\.gz\.gpg/.test(BK));
+t('17 Release: solo asset .gpg', !/"amimi-\$\{TAG\}\.tar\.gz"/.test(BK) && /for f in "amimi-\$\{TAG\}-json\.tar\.gz\.gpg" "amimi-\$\{TAG\}-full\.tar\.gz\.gpg"; do/.test(BK));
 
 console.log(`\n${ok} ok, ${ko} KO`);
 process.exit(ko ? 1 : 0);

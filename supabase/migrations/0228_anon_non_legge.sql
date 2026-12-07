@@ -12,6 +12,9 @@ revoke usage, select, update on all sequences in schema public from anon;
 alter default privileges for role postgres in schema public revoke all on tables from anon;
 alter default privileges for role postgres in schema public revoke all on sequences from anon;
 alter default privileges for role postgres in schema public revoke execute on functions from anon;
+-- l'EXECUTE di PUBLIC sulle funzioni nuove e' un default globale, non dello schema: senza questo una definer nuova
+-- tornerebbe eseguibile da anon. authenticated e service_role tengono i loro default dello schema.
+alter default privileges for role postgres revoke execute on functions from public;
 
 do $$
 declare f record;

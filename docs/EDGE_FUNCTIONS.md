@@ -202,7 +202,7 @@ Valori al 2026-07-29 (deploy v4): `ce_sku_mismatch` 1 scheda 0 active (ANNIE BAG
 
 - **Scopo:** caricare/aggiornare il corpus how-to dell'assistente in `app_guides` (id=1). Esiste per POSTare da file via curl (il corpus e' ~21 KB) invece di incorporarlo/ribatterlo nel sorgente.
 - **Auth:** PIN (`x`), `verify_jwt=false`. Scrive SOLO `app_guides` (knowledge base, non dati di business) con service-role; upsert `{content}`. Input `{pin, content}` -> `{ok, len}`.
-- **Uso:** `curl -X POST .../corpus-load -d @payload.json` con `{pin:'x', content:<markdown>}`. Per aggiornare la guida basta ri-postare (nessun redeploy dell'assistant).
+- **Uso:** `curl -X POST .../corpus-load -d @payload.json` con `{pin:<PIN di servizio>, content:<markdown>}` (dal 2026-12-07 il PIN e' `app_flags.server_pin`). Per aggiornare la guida basta ri-postare (nessun redeploy dell'assistant).
 
 ## mcp (v10) - server MCP per Claude
 

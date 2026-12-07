@@ -24,7 +24,9 @@ const ALERT_TO = 'info@amimi.it';
 const PAGE = 1000;
 const MONTHLY_FOLDER = 'Mensili (permanenti)';
 const GH_RELEASE_BASE = 'https://github.com/NoobHandbag/amimi-app/releases/download/';
-const MONTHLY_ASSET_SUFFIXES = ['.tar.gz', '-full.tar.gz.gpg']; // JSON in chiaro, dump completo cifrato
+const MONTHLY_ASSET_SUFFIXES = ['.tar.gz', '-full.tar.gz.gpg']; // JSON, dump completo cifrato
+// dal 2026-12-07 il JSON si pubblica cifrato (amimi-<tag>-json.tar.gz.gpg): dal mese di JSON_CIFRATO_FROM si copia quello
+const JSON_CIFRATO_FROM = 'backup-2027-01';
 const FULL_DUMP_FROM = 'backup-2026-10'; // il dump cifrato esiste dall'11-10-2026: le Release prima hanno solo il JSON
 const MONTHLY_LOOKBACK = 3;       // mesi controllati a ogni run (recupera i giorni/mesi saltati)
 const MONTHLY_ALERT_FROM_DAY = 3; // dal giorno 3 l'archivio del mese corrente deve esserci
@@ -211,7 +213,8 @@ function archiveMonthly_(folder, day) {
   for (let i = 0; i < tags.length; i++) {
     for (let j = 0; j < MONTHLY_ASSET_SUFFIXES.length; j++) {
       if (MONTHLY_ASSET_SUFFIXES[j].indexOf('-full') === 0 && tags[i] < FULL_DUMP_FROM) continue;
-      const name = 'amimi-' + tags[i] + MONTHLY_ASSET_SUFFIXES[j];
+      const suffisso = (j === 0 && tags[i] >= JSON_CIFRATO_FROM) ? '-json.tar.gz.gpg' : MONTHLY_ASSET_SUFFIXES[j];
+      const name = 'amimi-' + tags[i] + suffisso;
       if (dest.getFilesByName(name).hasNext()) continue;
       // un fetch che lancia (27-11: "Indirizzo non disponibile" su un asset inesistente) resta legato al suo mese:
       // prima finiva come 'errore' generico e mandava la mail ogni giorno per un mese vecchio

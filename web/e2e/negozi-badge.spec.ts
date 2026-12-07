@@ -123,25 +123,15 @@ test('ogni 5 minuti a scheda visibile; da nascosta niente', async ({ page }) => 
   expect(r.n()).toBe(2);
 });
 
-test('senza login niente richieste; dopo il login il cambio di tab successivo legge, e poi si smette', async ({ page }) => {
+// Dal 2026-12-07 tutta l'app sta dietro il login del team: senza sessione c'e' solo il login, nessuna barra e nessuna lettura
+test('senza login: solo la schermata del login del team, nessuna richiesta', async ({ page }) => {
   const stato: Stato = { head: 0, outreach: 2, inbound: 1 };
   const r = await apri(page, stato, { senzaSessione: true });
+  await expect(page.getByRole('button', { name: 'Accedi con Google' })).toBeVisible();
   await ferma(page);
   expect(r.n()).toBe(0);
   await expect(badge(page)).toHaveCount(0);
-
-  await bottone(page, /^Tabelle/).click();
-  await ferma(page);
-  expect(r.n()).toBe(0);   // ancora senza sessione: nessuna richiesta
-
-  await page.evaluate((s) => { localStorage.setItem('amimi-cs-auth', s); }, SESSIONE);   // il login e' avvenuto in un'altra schermata
-  await bottone(page, /^Home/).click();
-  await expect(badge(page)).toHaveText('3');
-  expect(r.n()).toBe(1);
-
-  await bottone(page, /^Magazzino/).click();
-  await ferma(page);
-  expect(r.n()).toBe(1);   // con un numero valido si torna a leggere per eventi
+  await expect(page.locator('nav.bottomnav')).toHaveCount(0);
 });
 
 test('una lettura fallita non vale "0 da fare": si riprova al cambio di tab successivo, poi si smette', async ({ page }) => {

@@ -110,4 +110,4 @@ C'è anche lo script `npm run deploy` (= `gh-pages -d dist`).
 
 **Memorie utili (MEMORY.md del progetto):** `amimi_app_rebuild_plan`, `git_push_account_gh_switch`, `data_use_latest_export`, `qromo_canonical_join_fix`.
 
-**Per agire sull'app:** read via REST anon (chiave pubblica nel bundle / `lib/supabase.ts`); write SOLO via `write-api` con `pin:'x'`; da Python/Cowork usa `integrations/cowork_amimi.py`. Dopo ogni modifica al frontend: `cd web; npm run build; git push; npx gh-pages -d dist` + hard refresh. Dopo ogni edge function/migrazione: Supabase MCP `deploy_edge_function` / migrazioni in `supabase/migrations/`.
+**Per agire sull'app (dal 2026-12-07):** read col login del team (PWA) o con una chiave di servizio (script); write SOLO via `write-api` col token del login o col PIN di servizio (`app_flags.server_pin`). Prima era: read via REST anon, write con `pin:'x'`; da Python/Cowork usa `integrations/cowork_amimi.py`. Dopo ogni modifica al frontend: `cd web; npm run build; git push; npx gh-pages -d dist` + hard refresh. Dopo ogni edge function/migrazione: Supabase MCP `deploy_edge_function` / migrazioni in `supabase/migrations/`.

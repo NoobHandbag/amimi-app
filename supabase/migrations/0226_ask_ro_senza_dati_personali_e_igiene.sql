@@ -18,7 +18,7 @@ declare
     'v_clienti_rfm',           jsonb_build_array('email'),
     'v_digest_ordini_14gg',    jsonb_build_array('customer_name'),
     'v_spedizioni_eccezioni',  jsonb_build_array('customer_name'),
-    'loyalty_ugc',             jsonb_build_array('testo', 'consenso_testo')
+    'loyalty_ugc',             jsonb_build_array('testo', 'consenso_testo', 'firma')
   );
 begin
   for r in select key as rel, value as ex from jsonb_each(escl) loop
@@ -47,7 +47,8 @@ begin
      or has_column_privilege('ask_ro', 'public.qromo_sales', 'cognome', 'SELECT')
      or has_column_privilege('ask_ro', 'public.gifts_offline', 'nome', 'SELECT')
      or has_column_privilege('ask_ro', 'public.v_clienti_rfm', 'email', 'SELECT')
-     or has_column_privilege('ask_ro', 'public.v_spedizioni_eccezioni', 'customer_name', 'SELECT') then
+     or has_column_privilege('ask_ro', 'public.v_spedizioni_eccezioni', 'customer_name', 'SELECT')
+     or has_column_privilege('ask_ro', 'public.loyalty_ugc', 'firma', 'SELECT') then
     raise exception 'ask_ro legge ancora dati personali';
   end if;
   if not has_column_privilege('ask_ro', 'public.shopify_orders', 'net_total', 'SELECT')
