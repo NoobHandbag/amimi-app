@@ -238,7 +238,8 @@ const SALUTE: Riga[] = [
 ].flatMap(([k, label, n, severity]) => [0, 1].map((fa) => ({ k, label, n, severity, day: giornoFa(fa) })))
   // SCHERMATE_SALUTE=senza: ce-guard non ha mai girato ("nessun check letto"); =fermo: ultimo giro tre giorni fa
   .filter((r) => r.k !== 'ce_guard_letture' || process.env.SCHERMATE_SALUTE !== 'senza')
-  .map((r) => (r.k === 'ce_guard_letture' && process.env.SCHERMATE_SALUTE === 'fermo' ? { ...r, day: giornoFa(3) } : r));
+  // la riga del giro porta la sua ora (ce-guard v15): 09:30 UTC di oggi, o tre giorni fa col check fermo
+  .map((r) => (r.k !== 'ce_guard_letture' ? r : process.env.SCHERMATE_SALUTE === 'fermo' ? { ...r, day: giornoFa(3), created_at: isoFa(3, 9, 30) } : { ...r, created_at: isoFa(r.day === giornoFa(0) ? 0 : 1, 9, 30) }));
 
 const SPESE: Riga[] = [
   ['ADDEBITO SDD META PLATFORMS IRELAND LTD FB.ME/ADS', -1240.5, 'MARKETING', 'Meta Ads', true, 'DA VERIFICARE (Meta Ads settembre)', null, 'approved', '2026-09-30'],

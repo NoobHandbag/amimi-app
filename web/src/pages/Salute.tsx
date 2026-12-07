@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import {
-  fetchMovimenti14gg, fetchOpsFlags, fetchHealthLatest, contaHealth, statoHealth, fetchOpsExtra,
+  fetchMovimenti14gg, fetchOpsFlags, fetchHealthLatest, contaHealth, statoHealth, quandoCheck, fetchOpsExtra,
   fetchDigestPersone, fetchDigestVersioni, fetchDigestOrdini, fetchDigestPulizia, fetchDigestSpese, fetchDigestLogAttori,
   fetchExpensesReview, fetchFreschezza, fetchSpedizioniEccezioni, fetchEvasione, fetchSpediti14,
 } from '../lib/api';
@@ -151,7 +151,8 @@ export default function Salute({ onBack, chi, go, pin }: { onBack?: () => void; 
 
   const totCh = (m.on_lordo14 + m.off_lordo14) || 1;
   const qromoDays = extra?.lastQromo ? Math.round((Date.now() - new Date(extra.lastQromo).getTime()) / 86400000) : null;
-  const healthDay = health.day ? new Date(health.day).toLocaleDateString('it-IT', { day: 'numeric', month: 'short' }) : null;
+  // giorno e ora dell'ultimo giro di ce-guard, dallo stesso istante e in ora di Roma (lib/api.ts, quandoCheck)
+  const { giorno: healthDay, ora: healthOra } = quandoCheck(health.day, health.ora);
 
   const healthSorted = [...health.rows].sort((a, b) => sevRank(a.severity) - sevRank(b.severity) || a.k.localeCompare(b.k));
   const ceRows = healthSorted.filter((r) => /^ce_/.test(r.k) || r.k === 'period_mismatch');
@@ -231,7 +232,7 @@ export default function Salute({ onBack, chi, go, pin }: { onBack?: () => void; 
       );
       case 'd_health': return (
         <><h3>Salute sistema — {vivo ? `${num(ok.length)} ok · ${num(warn.length)} avvisi · ${num(bad.length)} da sistemare` : overallLabel}</h3>
-          {health.fermo && <p className="note">Il check contabile (ce-guard) non gira dal {healthDay}: le righe qui sotto sono di allora.</p>}
+          {health.fermo && <p className="note">Il check contabile (ce-guard) non gira dal {healthDay}{healthOra ? ` alle ${healthOra}` : ''}: le righe qui sotto sono di allora.</p>}
           <ul className="sal-dots">
             {healthSorted.map((r) => (<li key={r.k} style={sevDot(r.severity)}>{r.label}{r.n ? <strong> ({num(r.n)})</strong> : null}{delGiorno(r)}</li>))}
           </ul>
@@ -239,7 +240,7 @@ export default function Salute({ onBack, chi, go, pin }: { onBack?: () => void; 
       );
       case 'd_ce': return (
         <><h3>Riconciliazioni CE — {vivo ? `${num(ceBad)} da sistemare` : overallLabel}</h3>
-          {health.fermo && <p className="note">Il check contabile (ce-guard) non gira dal {healthDay}: le righe qui sotto sono di allora.</p>}
+          {health.fermo && <p className="note">Il check contabile (ce-guard) non gira dal {healthDay}{healthOra ? ` alle ${healthOra}` : ''}: le righe qui sotto sono di allora.</p>}
           <ul className="sal-dots">
             {ceRows.map((r) => (<li key={r.k} style={sevDot(r.severity)}>{r.label}{r.n ? <strong> ({num(r.n)})</strong> : null}{delGiorno(r)}</li>))}
           </ul>
@@ -259,7 +260,7 @@ export default function Salute({ onBack, chi, go, pin }: { onBack?: () => void; 
         <div className="sal-head">
           <span className="sal-dot" style={sevDot(overall)} />
           <h2>Salute ecosistema: {overallLabel}</h2>
-          {healthDay && <span className="sal-check">check {healthDay}</span>}
+          {healthDay && <span className="sal-check">check {healthDay}{healthOra ? `, ${healthOra}` : ''}</span>}
         </div>
         {/* Tema A (caso 44, Dan 07-12 "decidi tu"): il numero grande della card scura sono le voci da guardare,
             avvisi piu' da sistemare; solo con un giro di ce-guard letto, mai uno zero su un dato che manca */}
@@ -286,7 +287,7 @@ export default function Salute({ onBack, chi, go, pin }: { onBack?: () => void; 
             ))}
           </ul>
         )}
-        {health.fermo && <p className="note sal-fermo">Il check contabile (ce-guard) non gira dal {healthDay}: le righe qui sopra sono dell’ultimo giro, non di adesso.</p>}
+        {health.fermo && <p className="note sal-fermo">Il check contabile (ce-guard) non gira dal {healthDay}{healthOra ? ` alle ${healthOra}` : ''}: le righe qui sopra sono dell’ultimo giro, non di adesso.</p>}
         {health.errore ? <p className="note sal-fermo">Non riesco a leggere il check: {health.errore}</p>
           : !health.day && <p className="note">Nessun dato health_log disponibile.</p>}
       </section>
