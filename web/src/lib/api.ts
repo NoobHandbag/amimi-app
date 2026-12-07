@@ -781,7 +781,7 @@ export type PackagingTariffa = {
   year: number; month: number; pezzi: number; acquisti_12m: number; pezzi_12m: number;
   tariffa_base: number; margine: number; tariffa: number; in_uso: boolean;
 };
-/** Tariffa del packaging del mese (migr 0221): acquisti PACKAGING 12 mesi / pezzi 12 mesi x margine, in uso dal 2026-07. */
+/** Tariffa del packaging del mese (migr 0222): acquisti PACKAGING 12 mesi / pezzi 12 mesi x margine, in uso dal 2026-07. */
 export async function fetchPackagingTariffa(month: number): Promise<PackagingTariffa | null> {
   const { data, error } = await supabase.from('v_ce_packaging_tariffa')
     .select('year,month,pezzi,acquisti_12m,pezzi_12m,tariffa_base,margine,tariffa,in_uso')

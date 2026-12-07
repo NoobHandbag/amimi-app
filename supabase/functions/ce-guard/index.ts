@@ -45,7 +45,7 @@
 // dal CE, e ritenute/diritti, che restano costo). Test `node tests/iva_fuori_ce.mjs`.
 // v13 (2026-11-20, migr 0201, CASI_APERTI 63 b): check WARN `ce_resi_shopify_mancanti` (ordini rimborsati su Shopify
 // senza reso in `returns`: la giacenza li conta ancora venduti). Test `node tests/resi_shopify_mancanti.mjs`.
-// v14 (2026-12-07, migr 0221): check WARN `ce_packaging_taratura` (tariffa del packaging da acquisti: salto oltre il 25%
+// v14 (2026-12-07, migr 0222): check WARN `ce_packaging_taratura` (tariffa del packaging da acquisti: salto oltre il 25%
 // sul mese prima o 4 mesi senza acquisti PACKAGING). Test `node tests/packaging_tariffa.mjs`.
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 import { APP_URL, canaleEffettivo, consegnaAvviso, inviaPush } from '../_shared/push.ts';
@@ -384,7 +384,7 @@ Deno.serve(async (req) => {
     'Ordini Shopify rimborsati senza reso registrato (la giacenza li conta venduti): '
       + (nResi ? (resiMancanti ?? []).slice(0, 10).map((r: { order_id: string }) => r.order_id).join(', ') + (nResi > 10 ? ` e altri ${nResi - 10}` : '') : 'nessuno'),
     nResi, 'warn');
-  // 11-quinquies) TARATURA DEL PACKAGING (v14, migr 0221, decisione di Dan del 07-12): dal 2026-07 il packaging del CE e'
+  // 11-quinquies) TARATURA DEL PACKAGING (v14, migr 0222, decisione di Dan del 07-12): dal 2026-07 il packaging del CE e'
   // tariffa a pezzo = acquisti PACKAGING degli ultimi 12 mesi / pezzi x 1,25. Si guarda l'ultimo mese FINITO in uso:
   // tariffa mossa di oltre il 25% sul mese prima (una spesa sbagliata in PACKAGING, o un grosso ordine di scorta da
   // guardare) oppure 4 o piu' mesi senza acquisti PACKAGING (il packaging finisce in altre categorie e la tariffa si

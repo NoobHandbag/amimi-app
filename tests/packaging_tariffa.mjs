@@ -1,4 +1,4 @@
-// tests/packaging_tariffa.mjs — guardie sul SORGENTE per il packaging del CE a tariffa (migr 0221, 07-12-2026).
+// tests/packaging_tariffa.mjs — guardie sul SORGENTE per il packaging del CE a tariffa (migr 0222, 07-12-2026).
 //   node tests/packaging_tariffa.mjs
 //
 // Decisione di Dan del 07-12: dal luglio 2026 il packaging del CE e' acquisti PACKAGING degli ultimi 12 mesi / pezzi
@@ -7,7 +7,7 @@
 // CE, le due viste dei margini, ce-guard e lo schermo del CE.
 import { readFileSync } from 'node:fs';
 
-const MIG = readFileSync(new URL('../supabase/migrations/0221_packaging_tariffa_da_acquisti.sql', import.meta.url), 'utf8');
+const MIG = readFileSync(new URL('../supabase/migrations/0222_packaging_tariffa_da_acquisti.sql', import.meta.url), 'utf8');
 const GUARD = readFileSync(new URL('../supabase/functions/ce-guard/index.ts', import.meta.url), 'utf8');
 const API = readFileSync(new URL('../web/src/lib/api.ts', import.meta.url), 'utf8');
 const CE = readFileSync(new URL('../web/src/pages/CeDetail.tsx', import.meta.url), 'utf8');

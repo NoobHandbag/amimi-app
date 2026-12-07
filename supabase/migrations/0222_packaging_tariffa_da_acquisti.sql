@@ -1,4 +1,4 @@
--- 0221_packaging_tariffa_da_acquisti.sql (2026-12-07, decisione di Dan, casi aperti 2 e 21 dell'hub)
+-- 0222_packaging_tariffa_da_acquisti.sql (2026-12-07, decisione di Dan, casi aperti 2 e 21 dell'hub)
 --
 -- Il packaging del CE era una formula con costanti scritte a mano nel 2026 (3,71 a pezzo + 1,00 a ordine online:
 -- adesivi 0,50, velina 0,10, sacchetto 1,85, nastro 0,76, scatola 1,00). Gli acquisti veri feb-nov 2026 sono stati
@@ -66,7 +66,7 @@ select tar.year, tar.month, tar.pezzi, tar.acquisti, tar.acquisti_12m, tar.pezzi
 window o as (order by tar.year * 12 + tar.month rows between unbounded preceding and current row);
 
 comment on view public.v_ce_packaging_tariffa is
-  'Packaging del CE dal 2026-07 (migr 0221): tariffa = acquisti PACKAGING 12 mesi / pezzi 12 mesi x 1,25. Taratura letta da ce-guard (ce_packaging_taratura) sull''ultimo mese finito: variazione_tariffa oltre +-25% sul mese prima (una spesa sbagliata in PACKAGING o un grosso ordine di scorta) o mesi_senza_acquisti >= 4 (acquisti finiti in altre categorie: la tariffa si svuota).';
+  'Packaging del CE dal 2026-07 (migr 0222): tariffa = acquisti PACKAGING 12 mesi / pezzi 12 mesi x 1,25. Taratura letta da ce-guard (ce_packaging_taratura) sull''ultimo mese finito: variazione_tariffa oltre +-25% sul mese prima (una spesa sbagliata in PACKAGING o un grosso ordine di scorta) o mesi_senza_acquisti >= 4 (acquisti finiti in altre categorie: la tariffa si svuota).';
 
 grant select on public.v_ce_packaging_tariffa to anon, authenticated, service_role, ask_ro;
 
@@ -80,7 +80,7 @@ returns numeric language sql stable as $$
 $$;
 
 comment on function public.ce_packaging_costo(integer, integer, numeric, numeric) is
-  'Costo positivo del packaging di un mese (migr 0221): tariffa di v_ce_packaging_tariffa x pezzi dal 2026-07, prima 3,71 x pezzi + 1,00 x ordini online.';
+  'Costo positivo del packaging di un mese (migr 0222): tariffa di v_ce_packaging_tariffa x pezzi dal 2026-07, prima 3,71 x pezzi + 1,00 x ordini online.';
 
 ------------------------------------------------------------------------------------------------ 3) viste
 do $$
@@ -95,7 +95,7 @@ begin
        '(- ce_packaging_costo(p.year, p.month, ((COALESCE(sl.pezzi, (0)::numeric) + COALESCE(qr.pezzi, (0)::numeric)) + COALESCE(gf.pezzi, (0)::numeric)), (COALESCE(so.ordini, (0)::bigint))::numeric))')
     ) v(vecchio, nuovo) loop
     if (length(def) - length(replace(def, r.vecchio, ''))) / length(r.vecchio) <> 1 then
-      raise exception '0221: in v_ce_totale "%" non compare esattamente una volta', r.vecchio;
+      raise exception '0222: in v_ce_totale "%" non compare esattamente una volta', r.vecchio;
     end if;
     def := replace(def, r.vecchio, r.nuovo);
   end loop;
@@ -108,7 +108,7 @@ begin
        '(- ce_packaging_costo(p.year, p.month, (COALESCE(sl.pezzi, (0)::numeric) + COALESCE(qr.pezzi, (0)::numeric)), (COALESCE(so.ordini, (0)::bigint))::numeric))')
     ) v(vecchio, nuovo) loop
     if (length(def) - length(replace(def, r.vecchio, ''))) / length(r.vecchio) <> 1 then
-      raise exception '0221: in v_ce_amimi "%" non compare esattamente una volta', r.vecchio;
+      raise exception '0222: in v_ce_amimi "%" non compare esattamente una volta', r.vecchio;
     end if;
     def := replace(def, r.vecchio, r.nuovo);
   end loop;
@@ -117,7 +117,7 @@ begin
   -- v_margine_ordine: stessa tariffa del mese dell'ordine (join, non la funzione: una chiamata per ordine)
   def := pg_get_viewdef('public.v_margine_ordine'::regclass);
   if (length(def) - length(replace(def, '((3.71 * li.pezzi) + 1.00)', ''))) / length('((3.71 * li.pezzi) + 1.00)') <> 3 then
-    raise exception '0221: in v_margine_ordine la formula del packaging non compare esattamente tre volte';
+    raise exception '0222: in v_margine_ordine la formula del packaging non compare esattamente tre volte';
   end if;
   def := replace(def, '((3.71 * li.pezzi) + 1.00)', 'COALESCE((pt.tariffa * li.pezzi), ((3.71 * li.pezzi) + 1.00))');
   for r in select * from (values
@@ -125,7 +125,7 @@ begin
        'JOIN li ON ((li.order_id = o.order_id)) LEFT JOIN v_ce_packaging_tariffa pt ON (((pt.year = o.year) AND (pt.month = o.month) AND pt.in_uso AND (pt.tariffa IS NOT NULL)))')
     ) v(vecchio, nuovo) loop
     if (length(def) - length(replace(def, r.vecchio, ''))) / length(r.vecchio) <> 1 then
-      raise exception '0221: in v_margine_ordine "%" non compare esattamente una volta', r.vecchio;
+      raise exception '0222: in v_margine_ordine "%" non compare esattamente una volta', r.vecchio;
     end if;
     def := replace(def, r.vecchio, r.nuovo);
   end loop;
@@ -144,7 +144,7 @@ begin
        'FROM (qromo_sales s LEFT JOIN v_ce_packaging_tariffa pt2 ON (((pt2.year = s.year) AND (pt2.month = s.month) AND pt2.in_uso AND (pt2.tariffa IS NOT NULL))))')
     ) v(vecchio, nuovo) loop
     if (length(def) - length(replace(def, r.vecchio, ''))) / length(r.vecchio) <> 1 then
-      raise exception '0221: in v_margine_sku "%" non compare esattamente una volta', r.vecchio;
+      raise exception '0222: in v_margine_sku "%" non compare esattamente una volta', r.vecchio;
     end if;
     def := replace(def, r.vecchio, r.nuovo);
   end loop;
@@ -173,18 +173,18 @@ begin
   where k not in ('year', 'month')
     and jsonb_typeof(l.j->k) = 'number' and jsonb_typeof(s.snapshot->k) = 'number'
     and abs((l.j->>k)::numeric - (s.snapshot->>k)::numeric) > 0.005;
-  if v_diff is not null then raise exception '0221: i mesi chiusi si muovono: %', v_diff; end if;
+  if v_diff is not null then raise exception '0222: i mesi chiusi si muovono: %', v_diff; end if;
 
   -- (b) giugno 2026 (chiuso) con la formula vecchia, luglio con la tariffa
   select -packaging into v_giu from v_ce_totale where year = 2026 and month = 6;
   select online_pezzi + offline_pezzi into v_pz from v_ce_totale where year = 2026 and month = 6;
   select count(*) into v_ord from shopify_orders where year = 2026 and month = 6;
   if abs(v_giu - (3.71 * v_pz + v_ord) + coalesce((select packaging from ce_totale_manual where year = 2026 and month = 6), 0)) > 0.005 then
-    raise exception '0221: giugno non e'' piu'' 3,71 x pezzi + ordini (% contro %)', v_giu, 3.71 * v_pz + v_ord;
+    raise exception '0222: giugno non e'' piu'' 3,71 x pezzi + ordini (% contro %)', v_giu, 3.71 * v_pz + v_ord;
   end if;
   select -packaging, online_pezzi + offline_pezzi into v_lug, v_pz from v_ce_totale where year = 2026 and month = 7;
   select tariffa into v_tar from v_ce_packaging_tariffa where year = 2026 and month = 7;
   if v_tar is null or v_tar < 1 or v_tar > 4 or abs(v_lug - v_tar * v_pz) > 0.005 then
-    raise exception '0221: luglio non usa la tariffa (packaging %, tariffa %, pezzi %)', v_lug, v_tar, v_pz;
+    raise exception '0222: luglio non usa la tariffa (packaging %, tariffa %, pezzi %)', v_lug, v_tar, v_pz;
   end if;
 end $$;

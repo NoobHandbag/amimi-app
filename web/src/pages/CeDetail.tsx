@@ -153,7 +153,7 @@ export default function CeDetail({ onBack }: { onBack?: () => void }) {
     }
   }
 
-  // packaging (migr 0221): dal luglio 2026 tariffa dagli acquisti con il 25% di margine di prudenza, prima la formula vecchia
+  // packaging (migr 0222): dal luglio 2026 tariffa dagli acquisti con il 25% di margine di prudenza, prima la formula vecchia
   function packagingNote(t: PackagingTariffa | null, amount: number): string {
     if (!t || !t.in_uso || !t.tariffa) return 'Formula, non righe di spesa: 3,71 € × pezzi (online + offline) + 1 € a ordine online (regola fino a giugno 2026, mesi chiusi).';
     const dec = (n: number) => n.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
