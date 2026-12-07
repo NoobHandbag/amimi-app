@@ -66,5 +66,18 @@ export async function fotoUgcUrls(paths: string[]): Promise<Record<string, strin
 export async function fetchPremiaDashboard(days: number): Promise<PremiaDash> {
   const { data, error } = await csClient.rpc('loyalty_dashboard', { p_days: days });
   if (error) throw new Error(error.code === '42501' ? `Sezione riservata agli account ${EMAIL_TEAM_TESTO}.` : error.message);
+  return controllaPremiaDash(data);
+}
+
+// Caso 44 (a): una risposta senza un pezzo (es. senza `health`) faceva lanciare la pagina e cadere l'app intera. Niente
+// valori di default: una lista vuota direbbe "Tutto in ordine" o "flag spento" su un dato che non c'e' (Regola 20a).
+// Si ferma con un errore che dice cosa manca; la pagina lo mostra al posto dei numeri.
+const LISTE: (keyof PremiaDash)[] = ['health', 'kpi_daily', 'pool', 'uplift', 'elementi'];
+const OGGETTI: (keyof PremiaDash)[] = ['flags', 'members', 'visitatori', 'second', 'amica12', 'vendite', 'funnel'];
+export function controllaPremiaDash(data: unknown): PremiaDash {
+  if (!data || typeof data !== 'object') throw new Error('Dati di Premia non leggibili: risposta vuota.');
+  const d = data as Record<string, unknown>;
+  const mancano = [...LISTE.filter((k) => !Array.isArray(d[k])), ...OGGETTI.filter((k) => !d[k] || typeof d[k] !== 'object')];
+  if (mancano.length) throw new Error(`Dati di Premia incompleti: manca ${mancano.join(', ')}.`);
   return data as PremiaDash;
 }

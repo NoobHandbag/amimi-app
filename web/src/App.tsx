@@ -123,9 +123,9 @@ export default function App() {
         {tab === 'clienti' && <Clienti onBack={() => go('home')} />}
         {tab === 'salute' && <Salute onBack={() => go('home')} chi={chi} go={go} pin={pin} />}
         {tab === 'assistenza' && <Assistenza onBack={() => go('home')} />}
-        {tab === 'premia' && <Premia onBack={() => go('home')} />}
+        {tab === 'premia' && <ErrorBoundary titolo="Premia" onBack={() => go('home')}><Premia onBack={() => go('home')} /></ErrorBoundary>}
         {/* 03-11: la sola coda di moderazione dell'Area Membri, fuori dalle tab finanza (la vede anche Ginni, che modera) */}
-        {tab === 'recensioni' && <Premia onBack={() => go('home')} soloModerazione />}
+        {tab === 'recensioni' && <ErrorBoundary titolo="Recensioni" onBack={() => go('home')}><Premia onBack={() => go('home')} soloModerazione /></ErrorBoundary>}
         {tab === 'comportamento' && (behEnabled
           ? <Comportamento onBack={() => go('home')} />
           : <div className="screen"><AppBar title="Comportamento" onBack={() => go('home')} /><div className="card muted center">{behEnabled === null ? 'Carico…' : 'Sezione non attiva (flag beh_enabled spento).'}</div></div>)}
