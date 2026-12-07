@@ -96,7 +96,7 @@ const TIPI = ['vendite', 'spese', 'magazzino', 'ordini'];
 
 type Digest = { text: string; at: string };
 
-export default function ActivityFeed({ pin = 'x' }: { pin?: string }) {
+export default function ActivityFeed({ pin = '' }: { pin?: string }) {
   const [rows, setRows] = useState<Activity[]>([]);
   const [who, setWho] = useState('');
   const [tipo, setTipo] = useState('');

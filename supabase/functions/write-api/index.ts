@@ -34,6 +34,7 @@
 // store ami-milano.com, email solo in hash) e `ce_storico_load` (CE consuntivo per mese e voce fino al 2025): dry_run
 // default, tutto o niente, upsert sulla chiave naturale, change_log senza hash. Validazione pura in ./lib.ts.
 import { createClient } from 'jsr:@supabase/supabase-js@2';
+import { utenteTeam } from '../_shared/accesso.ts';
 import { num, isoDate, todayRome, ymFromIso, tok, cnorm, VALID_CATEGORIE, validaClienteStorico, validaCeStorico } from './lib.ts';
 
 const CORS = {
@@ -142,7 +143,8 @@ async function handle(req: Request): Promise<Response> {
   const sb = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
 
   const { data: cfg } = await sb.from('app_config').select('pin_hash').eq('id', 1).single();
-  const ok = cfg?.pin_hash && pin && (await sha256hex(String(pin))) === cfg.pin_hash;
+  // 2026-12-07: PIN di servizio (cron, strumenti) oppure il login del team (la PWA, _shared/accesso.ts)
+  const ok = (cfg?.pin_hash && pin && (await sha256hex(String(pin))) === cfg.pin_hash) || !!(await utenteTeam(req));
   if (!ok) return json({ error: 'PIN errato' }, 401);
 
   // B4/B39 (audit gate 14-09): la data di riferimento e' quella di Roma, non UTC. A cavallo di mezzanotte una

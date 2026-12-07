@@ -4,6 +4,8 @@ import ErrorBoundary from './components/ErrorBoundary.tsx'
 import { PEOPLE, personaName } from './lib/people.tsx'
 import { VILLAGGIO_SPENTO, fetchVillaggioSettings } from './lib/api.ts'
 import type { VillaggioSettings } from './lib/api.ts'
+import LoginApp from './components/LoginApp.tsx'
+import { csClient } from './lib/csClient.ts'
 
 // Villaggio a se' (16-10): l'app da installare sul telefono di Ginni, /amimi-app/villaggio/ con il suo manifest.
 // Stesso codice della scheda #villaggio dell'app intera: stesse letture, stesse scritture, stessi interruttori
@@ -19,7 +21,21 @@ const leggiChi = () => { try { return localStorage.getItem('amimi_chi') || '' } 
 const installata = () => window.matchMedia('(display-mode: standalone)').matches || (navigator as Navigator & { standalone?: boolean }).standalone === true
 const home = (chi = '') => { if (installata()) window.open(import.meta.env.BASE_URL + (chi ? '?chi=' + encodeURIComponent(chi) : ''), '_blank', 'noopener'); else window.location.href = import.meta.env.BASE_URL }
 
+// Dal 2026-12-07 anche il Villaggio a se' sta dietro il login del team, come l'app intera (App.tsx): su iPhone l'app
+// installata ha uno storage suo, quindi il login si fa una volta anche qui.
 export default function VillaggioApp() {
+  const [session, setSession] = useState<'loading' | 'in' | 'out'>('loading')
+  useEffect(() => {
+    csClient.auth.getSession().then(({ data }) => setSession(data.session ? 'in' : 'out'))
+    const { data: sub } = csClient.auth.onAuthStateChange((_e, s) => setSession(s ? 'in' : 'out'))
+    return () => sub.subscription.unsubscribe()
+  }, [])
+  if (session === 'loading') return <div className="screen"><div className="card muted center">Carico…</div></div>
+  if (session === 'out') return <LoginApp />
+  return <VillaggioInterno />
+}
+
+function VillaggioInterno() {
   // null finche' gli interruttori non arrivano; una lettura fallita vale tutto spento
   const [cfg, setCfg] = useState<VillaggioSettings | null>(null)
   const [chi, setChiS] = useState(leggiChi)
@@ -52,5 +68,5 @@ export default function VillaggioApp() {
     )
   }
   if (cfg === null) return <div className="screen"><div className="card muted center">Carico il villaggio…</div></div>
-  return <ErrorBoundary titolo="Villaggio" onBack={casa}><Villaggio pin="x" chi={chi} setChi={setChi} paillettes={cfg.paillettes} giocatrice={cfg.giocatrice} onBack={casa} /></ErrorBoundary>
+  return <ErrorBoundary titolo="Villaggio" onBack={casa}><Villaggio pin="" chi={chi} setChi={setChi} paillettes={cfg.paillettes} giocatrice={cfg.giocatrice} onBack={casa} /></ErrorBoundary>
 }

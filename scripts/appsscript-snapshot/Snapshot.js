@@ -1,6 +1,6 @@
 // Amimi App Snapshot — snapshot GIORNALIERO del DB Supabase (amimi-app) su Google Drive.
 // Un Google Sheet datato al giorno (una tab per tabella + tab RIEPILOGO) nella cartella
-// "Amimi App Snapshots" di info@amimi.it. Lettura via chiave PUBBLICA read-only (nessun segreto).
+// "Amimi App Snapshots" di info@amimi.it. Lettura con la chiave di servizio dalla Script Property SUPABASE_KEY (dal 2026-12-07).
 // Complementare al backup JSON su GitHub Actions (db-backup.yml, artifact 90gg, per il restore):
 // questo e' lo snapshot SFOGLIABILE, ospitato su Drive. Retention: 30 giorni, poi nel cestino.
 // MENSILE PERMANENTE (dal 2026-10-11): il primo foglio di ogni mese non si cancella mai, e i due
@@ -10,7 +10,13 @@
 // Mail a info@amimi.it solo se lo snapshot fallisce o se manca l'archivio del mese corrente. Setup una tantum: eseguire setup().
 
 const SB_URL = 'https://imszbjeyplaiovylhkgl.supabase.co';
-const SB_KEY = 'sb_publishable_DP66FFObEGagJknhGOz8xw_8KO8WIgD'; // publishable, sola lettura by-grant
+// Dal 2026-12-07 la chiave pubblica non legge piu' le tabelle (login del team, migr 0228 di amimi-app): la chiave di
+// servizio sta nella Script Property SUPABASE_KEY di questo progetto (Impostazioni progetto > Proprieta' script), mai qui.
+function sbKey_() {
+  const k = (PropertiesService.getScriptProperties().getProperty('SUPABASE_KEY') || '').trim();
+  if (!k || k.indexOf('sb_publishable_') === 0) throw new Error('manca la Script Property SUPABASE_KEY (chiave secret del progetto Supabase)');
+  return k;
+}
 const FOLDER_NAME = 'Amimi App Snapshots';
 const RETENTION_DAYS = 30;
 const MAX_ROWS = 20000; // cap per tabella (change_log crescera'): teniamo le piu' recenti
@@ -18,7 +24,9 @@ const ALERT_TO = 'info@amimi.it';
 const PAGE = 1000;
 const MONTHLY_FOLDER = 'Mensili (permanenti)';
 const GH_RELEASE_BASE = 'https://github.com/NoobHandbag/amimi-app/releases/download/';
-const MONTHLY_ASSET_SUFFIXES = ['.tar.gz', '-full.tar.gz.gpg']; // JSON in chiaro, dump completo cifrato
+const MONTHLY_ASSET_SUFFIXES = ['.tar.gz', '-full.tar.gz.gpg']; // JSON, dump completo cifrato
+// dal 2026-12-07 il JSON si pubblica cifrato (amimi-<tag>-json.tar.gz.gpg): dal mese di JSON_CIFRATO_FROM si copia quello
+const JSON_CIFRATO_FROM = 'backup-2027-01';
 const FULL_DUMP_FROM = 'backup-2026-10'; // il dump cifrato esiste dall'11-10-2026: le Release prima hanno solo il JSON
 const MONTHLY_LOOKBACK = 3;       // mesi controllati a ogni run (recupera i giorni/mesi saltati)
 const MONTHLY_ALERT_FROM_DAY = 3; // dal giorno 3 l'archivio del mese corrente deve esserci
@@ -106,7 +114,7 @@ function fetchAll_(t) {
   for (let from = 0; from < MAX_ROWS; from += PAGE) {
     const r = UrlFetchApp.fetch(
       SB_URL + '/rest/v1/' + t + '?select=' + encodeURIComponent(sel) + '&order=' + encodeURIComponent(order),
-      { headers: { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY, Range: from + '-' + (from + PAGE - 1) }, muteHttpExceptions: true }
+      { headers: { apikey: sbKey_(), Authorization: 'Bearer ' + sbKey_(), Range: from + '-' + (from + PAGE - 1) }, muteHttpExceptions: true }
     );
     if (r.getResponseCode() >= 300) {
       if (from === 0) throw new Error('HTTP ' + r.getResponseCode() + ' ' + r.getContentText().slice(0, 200));
@@ -205,7 +213,8 @@ function archiveMonthly_(folder, day) {
   for (let i = 0; i < tags.length; i++) {
     for (let j = 0; j < MONTHLY_ASSET_SUFFIXES.length; j++) {
       if (MONTHLY_ASSET_SUFFIXES[j].indexOf('-full') === 0 && tags[i] < FULL_DUMP_FROM) continue;
-      const name = 'amimi-' + tags[i] + MONTHLY_ASSET_SUFFIXES[j];
+      const suffisso = (j === 0 && tags[i] >= JSON_CIFRATO_FROM) ? '-json.tar.gz.gpg' : MONTHLY_ASSET_SUFFIXES[j];
+      const name = 'amimi-' + tags[i] + suffisso;
       if (dest.getFilesByName(name).hasNext()) continue;
       // un fetch che lancia (27-11: "Indirizzo non disponibile" su un asset inesistente) resta legato al suo mese:
       // prima finiva come 'errore' generico e mandava la mail ogni giorno per un mese vecchio

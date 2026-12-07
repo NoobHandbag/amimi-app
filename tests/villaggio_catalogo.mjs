@@ -898,7 +898,9 @@ console.log('\n== cinture sul sorgente: il Villaggio legge e basta (Villaggio.ts
       t(`${n}: non usa ${vietato}`, !new RegExp('\\b' + vietato + '\\b').test(s));
     }
     t(`${n}: nessun URL di write-api o di una edge function`, !/['"`/]write-api\b/.test(s) && !/functions\/v1/.test(s));
-    t(`${n}: nessun client supabase (supabase, csClient, createClient)`, !/\b(supabase|csClient|createClient)\b/i.test(s));
+    // 2026-12-07: VillaggioApp usa csClient SOLO per il login del team (csClient.auth.*), mai per leggere o scrivere
+    const sAuth = n === 'VillaggioApp.tsx' ? s.replace("import { csClient } from './lib/csClient.ts'", '').replace(/csClient\.auth\.\w+/g, '') : s;
+    t(`${n}: nessun client supabase (supabase, csClient, createClient)`, !/\b(supabase|csClient|createClient)\b/i.test(sAuth));
     t(`${n}: niente .insert( .upsert( .rpc(`, !/\.(insert|upsert|rpc)\s*\(/.test(s));
     t(`${n}: niente .from('tabella') (le letture passano da lib/api)`, !/\.from\(\s*['"`]/.test(s));
     const coda = [...s.matchAll(/([\w$.\])]+)\s*\.\s*(update|delete)\s*\(/g)].filter((m) => /[)\]]$/.test(m[1]) || /supabase|from|\beq\b/i.test(m[1])).map((m) => m[0]);
@@ -954,7 +956,8 @@ console.log('\n== cinture: le sole vie di scrittura sono ArrivoRow e SupplierOrd
   t("dopo un ordine SupplierOrderForm ricarica SEMPRE con load (e lo dice); Laboratori e modulo pulito solo se si e' ancora su QUESTO passo 4",
     /<SupplierOrderForm\b[\s\S]*?onDone=\{\(\) => \{\s*load\(\); toast\('Ordine salvato: lo trovi anche in Ordini\.'\);\s*(?:\/\/[^\n]*\n\s*)*if \(sheetRef\.current !== s\) return;\s*formSporco\.current = false;\s*sheetRef\.current = \{ t: 'labs' \}; setSheet\(\{ t: 'labs' \}\);\s*\}\} \/>/.test(VIL));
   // fase 3: le persone (PEOPLE, personaName) per chiedere chi scrive alla prima apertura
-  const OK_VAPP = ['react', './pages/Villaggio.tsx', './components/ErrorBoundary.tsx', './lib/api.ts', './lib/people.tsx'];
+  // 2026-12-07: il login del team (LoginApp e la sessione di csClient), come l'app intera
+  const OK_VAPP = ['react', './pages/Villaggio.tsx', './components/ErrorBoundary.tsx', './lib/api.ts', './lib/people.tsx', './components/LoginApp.tsx', './lib/csClient.ts'];
   eq('VillaggioApp.tsx importa (valori) solo da moduli noti', importi(VAPP).filter((i) => !i.tipo && !OK_VAPP.includes(i.da)).map((i) => i.da), []);
   eq('VillaggioApp.tsx da lib/api solo fetchVillaggioSettings e VILLAGGIO_SPENTO', nomiDa(VAPP, './lib/api.ts'), ['VILLAGGIO_SPENTO', 'fetchVillaggioSettings']);
   for (const f of ['web/src/lib/people.tsx', 'web/src/lib/backnav.ts', 'web/src/components/Icon.tsx', 'web/src/components/ErrorBoundary.tsx']) {
@@ -1735,7 +1738,7 @@ console.log('\n== cinture: interruttore app_flags.villaggio_enabled (Regola Ferr
     /\{PEOPLE\.map\(\(p\) => <button key=\{p\}[^>]*onClick=\{\(\) => setChi\(p\)\}>\{personaName\(p\)\}<\/button>\)\}/.test(ritaglia(VAPP, 'if (!chi) {', 'if (cfg === null) return')));
   eq('VillaggioApp: <Villaggio> una volta sola', conta(VAPP, /<Villaggio\b/), 1);
   t('VillaggioApp: <Villaggio> dentro <ErrorBoundary>', /<ErrorBoundary titolo="Villaggio" onBack=\{casa\}><Villaggio\b[^>]*\/><\/ErrorBoundary>/.test(VAPP));
-  t("VillaggioApp: l'app a se' passa setChi (menu 'scrive'), paillettes e giocatrice", /<Villaggio pin="x" chi=\{chi\} setChi=\{setChi\} paillettes=\{cfg\.paillettes\} giocatrice=\{cfg\.giocatrice\} onBack=\{casa\} \/>/.test(VAPP));
+  t("VillaggioApp: l'app a se' passa setChi (menu 'scrive'), paillettes e giocatrice", /<Villaggio pin="" chi=\{chi\} setChi=\{setChi\} paillettes=\{cfg\.paillettes\} giocatrice=\{cfg\.giocatrice\} onBack=\{casa\} \/>/.test(VAPP));
   t("VillaggioApp: la Home (casa) porta con se' chi scrive", /const casa = \(\) => home\(chi\)/.test(VAPP) && conta(VAPP, /\bhome\(/) === 1);
   t("VillaggioApp: chi scrive parte da amimi_chi (vuoto = da chiedere, mai una persona a caso) e ci torna a ogni cambio, con lo storage protetto",
     /const leggiChi = \(\) => \{ try \{ return localStorage\.getItem\('amimi_chi'\) \|\| '' \} catch \{ return '' \} \}/.test(VAPP)

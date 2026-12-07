@@ -1,5 +1,6 @@
 // Daily LOGICAL backup of the amimi-app Supabase DB.
-// Reads every business table via the PUBLIC publishable key (read-only — no secret) and writes
+// Reads every business table with the project's SERVICE key (scripts/chiave-servizio.mjs: SUPABASE_KEY, or the secret key
+// fetched with SUPABASE_ACCESS_TOKEN; the public key reads nothing since migr 0228, 2026-12-07) and writes
 // one JSON file per table. The SCHEMA (tables/views/functions) is versioned in supabase/migrations/.
 // RESTORE: apply supabase/schema.sql (the STRUCTURE), then re-insert each JSON via the service role
 // NB (01-08): la struttura NON si ricrea piu' dalle migrazioni. Provato: 4 file mancavano, 2 avevano
@@ -9,9 +10,10 @@
 // (same pattern as supabase/functions/etl-load). app_flags/app_config are intentionally NOT backed
 // up here (locked to service-role; they hold config/secrets, not business data).
 import { writeFileSync, mkdirSync } from 'node:fs';
+import { chiaveServizio } from './chiave-servizio.mjs';
 
 const URL = process.env.SUPABASE_URL || 'https://imszbjeyplaiovylhkgl.supabase.co';
-const KEY = process.env.SUPABASE_KEY || 'sb_publishable_DP66FFObEGagJknhGOz8xw_8KO8WIgD';
+const KEY = await chiaveServizio();
 
 const TABLES = [
   'products', 'product_aliases', 'suppliers', 'negozi', 'purchases', 'qromo_sales',

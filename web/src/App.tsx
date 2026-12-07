@@ -29,10 +29,26 @@ import { VILLAGGIO_SPENTO, fetchPushEnabled, fetchVillaggioSettings } from './li
 import type { VillaggioSettings } from './lib/api';
 import ErrorBoundary from './components/ErrorBoundary';
 import AppBar from './components/AppBar';
+import LoginApp from './components/LoginApp';
+import { csClient } from './lib/csClient';
 // three.js pesa: il Villaggio si scarica solo quando lo si apre
 const Villaggio = lazy(() => import('./pages/Villaggio'));
 
+// Dal 2026-12-07 tutta l'app sta dietro il login del team (lo stesso di Assistenza e Negozi): senza sessione non parte
+// nessuna lettura. Le schermate vivono in AppInterna, che si monta solo da loggati.
 export default function App() {
+  const [session, setSession] = useState<'loading' | 'in' | 'out'>('loading');
+  useEffect(() => {
+    csClient.auth.getSession().then(({ data }) => setSession(data.session ? 'in' : 'out'));
+    const { data: sub } = csClient.auth.onAuthStateChange((_e, s) => setSession(s ? 'in' : 'out'));
+    return () => sub.subscription.unsubscribe();
+  }, []);
+  if (session === 'loading') return <div className="app"><main><div className="screen"><div className="card muted center">Carico…</div></div></main></div>;
+  if (session === 'out') return <LoginApp />;
+  return <AppInterna />;
+}
+
+function AppInterna() {
   // URL diretto: .../amimi-app/#negozi apre la sezione B2B (richiesta owner 10-09); #ads la reportistica Meta (18-09);
   // #materiali il catalogo materie prime (22-09); #premia la dashboard del programma fedeltà (27-09); #notifiche le
   // notifiche native (17-10); #assistenza e #salute, dove portano le notifiche degli eventi di push-eventi (18-10);
@@ -103,7 +119,9 @@ export default function App() {
     if (t !== tab) { const prev = tab; pushBack(() => { setParam(undefined); setTab(prev); }); }
     setParam(p); setTab(t);
   };
-  const pin = 'x'; // PIN removed per design; writes go through the service-role write-api.
+  // Il PIN non sta piu' nel client (2026-12-07): le edge riconoscono il token del login (lib/csClient.ts authHeaders).
+  // La prop resta per non toccare le firme delle pagine; vuota non apre niente.
+  const pin = '';
 
   const navBtn = (t: Tab, icon: string, label: string) => (
     <button className={tab === t || (t === 'home' && tab === 'cruscotto') ? 'on' : ''} onClick={() => go(t)} type="button"><span><Icon name={icon} size={22} /></span>{label}</button>

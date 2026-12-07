@@ -46,6 +46,6 @@ quelle usa Code/Desktop col Bearer. Dettaglio tecnico: claude.ai usa il transpor
 le risposte in **SSE** (`text/event-stream`), gestito dalla function.
 
 ## Sicurezza
-Token bearer obbligatorio (no token → Unauthorized). Le letture usano il service-role lato server; le
+Token bearer obbligatorio per OGNI tool, letture comprese, dal 2026-12-07 (senza token `tools/list` e' vuota e `tools/call` risponde errore). Le letture usano il service-role lato server; le
 scritture passano dal write-api (stessa validazione + change_log). Posture rilassata, dati a basso
 valore. Per chiudere: ruota `mcp_token`.

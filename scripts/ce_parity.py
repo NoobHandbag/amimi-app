@@ -3,7 +3,11 @@ import io, sys, json, urllib.request
 
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace')
 SB = 'https://imszbjeyplaiovylhkgl.supabase.co/rest/v1'
-KEY = 'sb_publishable_DP66FFObEGagJknhGOz8xw_8KO8WIgD'
+# dal 2026-12-07 la chiave pubblica non legge piu' le viste (migr 0228): chiave di servizio dall'ambiente, mai nel codice
+import os
+KEY = os.environ.get('SUPABASE_KEY', '').strip()
+if not KEY or KEY.startswith('sb_publishable_'):
+    sys.exit('manca SUPABASE_KEY (chiave di servizio): la chiave pubblica non legge piu le viste')
 
 def rest(path):
     req = urllib.request.Request(f'{SB}/{path}', headers={'apikey': KEY, 'Authorization': f'Bearer {KEY}'})

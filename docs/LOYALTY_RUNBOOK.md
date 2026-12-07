@@ -91,16 +91,17 @@ Tutte le chiamate sono POST JSON con `pin` (lo stesso PIN neutro degli altri cro
 ```bash
 U=https://imszbjeyplaiovylhkgl.supabase.co/functions/v1/loyalty-orders
 # diagnosi: versione API richiesta/servita, scope del token, flag (nessuna scrittura)
-curl -s -X POST $U -H 'content-type: application/json' -d '{"action":"diag","pin":"x"}'
+# dal 2026-12-07 il PIN e' quello di servizio (app_flags.server_pin), non piu' 'x'
+curl -s -X POST $U -H 'content-type: application/json' -d '{"action":"diag","pin":"<PIN di servizio, app_flags.server_pin>"}'
 # anteprima del giro normale e giro reale
-curl -s -X POST $U -H 'content-type: application/json' -d '{"action":"run","dryRun":true,"pin":"x"}'
-curl -s -X POST $U -H 'content-type: application/json' -d '{"action":"run","pin":"x"}'
+curl -s -X POST $U -H 'content-type: application/json' -d '{"action":"run","dryRun":true,"pin":"<PIN di servizio, app_flags.server_pin>"}'
+curl -s -X POST $U -H 'content-type: application/json' -d '{"action":"run","pin":"<PIN di servizio, app_flags.server_pin>"}'
 # backfill a chunk mensili (idempotente: rilanciare non doppia mai). since obbligatorio, until default = watermark,
 # max accrediti per chiamata 300 (fino a 1000): se resta qualcosa la risposta da' next_since
-curl -s -X POST $U -H 'content-type: application/json' -d '{"action":"backfill","dryRun":true,"pin":"x","since":"2026-02-01T00:00:00Z","until":"2026-03-01T00:00:00Z"}'
-curl -s -X POST $U -H 'content-type: application/json' -d '{"action":"backfill","pin":"x","since":"2026-02-01T00:00:00Z","until":"2026-03-01T00:00:00Z"}'
+curl -s -X POST $U -H 'content-type: application/json' -d '{"action":"backfill","dryRun":true,"pin":"<PIN di servizio, app_flags.server_pin>","since":"2026-02-01T00:00:00Z","until":"2026-03-01T00:00:00Z"}'
+curl -s -X POST $U -H 'content-type: application/json' -d '{"action":"backfill","pin":"<PIN di servizio, app_flags.server_pin>","since":"2026-02-01T00:00:00Z","until":"2026-03-01T00:00:00Z"}'
 # storno dalla sola coda DB (v_loyalty_refunds_due)
-curl -s -X POST $U -H 'content-type: application/json' -d '{"action":"refunds","dryRun":true,"pin":"x"}'
+curl -s -X POST $U -H 'content-type: application/json' -d '{"action":"refunds","dryRun":true,"pin":"<PIN di servizio, app_flags.server_pin>"}'
 ```
 
 **Attenzione ai bordi dei chunk:** il filtro di ricerca Shopify `created_at:<T` include TUTTO il giorno di `T` (granularita' a giorno), quindi chunk mensili contigui si sovrappongono di un giorno e il secondo conta gli ordini del primo giorno come `skipped` (gia' accreditati): innocuo per idempotenza (Regola 20), ma i totali per chunk vanno letti al netto degli skip. Leggere in risposta `fetched`, `candidati`, `credited`, `added`, `skipped` (gia' accreditati o a 0 punti), `resto`, `reversed_*`, `errors`, `api_version`; in `health_log` le chiavi `loyalty_orders` (giro), `loyalty_backfill`, `loyalty_refunds`. Un secondo giro identico deve dare `credited: 0`. Il giro normale legge gli ordini AGGIORNATI da min(ora - 3 giorni, ultimo giro - 1h) e accredita solo quelli creati dopo il watermark, fino a 100 per giro (il resto al giro dopo).

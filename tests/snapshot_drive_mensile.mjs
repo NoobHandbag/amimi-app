@@ -85,6 +85,18 @@ console.log('\n== copia dei due archivi mancanti, senza doppioni ==');
   eq('secondo giro: riprova solo i mancanti, nessun doppione', [fetched.length - before, dest.files.length], [1, 3]);
 }
 
+console.log('\n== dal 2027-01 il JSON mensile si copia cifrato (2026-12-07: niente JSON in chiaro nel repo pubblico) ==');
+{
+  const { ctx } = load(['amimi-backup-2027-01-json.tar.gz.gpg', 'amimi-backup-2027-01-full.tar.gz.gpg',
+    'amimi-backup-2026-12.tar.gz', 'amimi-backup-2026-12-full.tar.gz.gpg', 'amimi-backup-2026-11.tar.gz', 'amimi-backup-2026-11-full.tar.gz.gpg']);
+  const folder = mkFolder();
+  const missing = ctx.archiveMonthly_(folder, '2027-01-05');
+  eq('gennaio cifrato, i mesi prima col nome vecchio', folder.sub['Mensili (permanenti)'].files.map((f) => f.name), [
+    'amimi-backup-2027-01-json.tar.gz.gpg', 'amimi-backup-2027-01-full.tar.gz.gpg', 'amimi-backup-2026-12.tar.gz',
+    'amimi-backup-2026-12-full.tar.gz.gpg', 'amimi-backup-2026-11.tar.gz', 'amimi-backup-2026-11-full.tar.gz.gpg']);
+  eq('niente mancante', missing, []);
+}
+
 console.log('\n== un fetch che lancia su un mese vecchio non manda mail (27-11) ==');
 {
   const { ctx } = load(['amimi-backup-2026-11.tar.gz', 'amimi-backup-2026-11-full.tar.gz.gpg',
