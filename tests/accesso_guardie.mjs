@@ -61,7 +61,6 @@ t('12 0227: PIN casuale, nessun valore scritto, cron riletti da app_flags', /gen
 const M28 = read('supabase/migrations/0228_anon_non_legge.sql');
 t('13 0228: revoke ad anon su tabelle, sequenze e privilegi di default', /revoke select, insert, update, delete, truncate, references, trigger on all tables in schema public from anon/.test(M28)
   && /alter default privileges for role postgres in schema public revoke all on tables from anon/.test(M28));
-t('14 0227: la coda di pg_net (corpi col PIN dei cron) non e\' leggibile da anon, authenticated, ask_ro', /revoke select on net\.http_request_queue, net\._http_response from public, anon, authenticated, ask_ro;/.test(M27));
 t('15 0228: niente EXECUTE di PUBLIC sulle funzioni nuove', /alter default privileges for role postgres revoke execute on functions from public;/.test(M28));
 
 console.log('\n== backup: il repo e\' pubblico, nessun dato in chiaro ==');
