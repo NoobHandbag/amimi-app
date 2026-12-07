@@ -894,12 +894,19 @@ export default function Assistenza({ onBack }: { onBack: () => void }) {
                     <b>🧾 Ordine del {fmtData(caso.reso.ordine_del)} · nessun verdetto sulla finestra</b>
                     <span>{NON_APP_UI[caso.reso.non_applicabile ?? 'rimborsato']}</span>
                   </div>
+                ) : (caso.reso.verdetto === 'entro' || caso.reso.verdetto === 'fuori') && caso.reso.difetto_sospetto ? (
+                  // con un difetto sospetto la riga sopra dice "mai un rifiuto": il verdetto della finestra resta una riga
+                  // chiara, sotto, senza il peso della card scura (audit del 07-12)
+                  <div className={`cs-verdict ${caso.reso.verdetto === 'entro' ? 'cs-v-ok' : 'cs-v-no'}`}>
+                    <b>Consegnato il {fmtData(caso.reso.delivered_at)}{caso.reso.giorni != null ? ` · ${caso.reso.giorni} ${caso.reso.giorni === 1 ? 'giorno' : 'giorni'} fa` : ''} · {caso.reso.verdetto === 'entro' ? `entro i ${caso.reso.finestra} giorni` : `fuori dai ${caso.reso.finestra} giorni`} (dalla consegna)</b>
+                    <span>Data di consegna: {caso.reso.fonte}. {caso.reso.verdetto === 'entro' ? 'Reso ammesso: istruzioni + rientro a carico cliente + rimborso in 14 giorni.' : 'La finestra da sola non decide: vale la riga sul difetto.'}</span>
+                  </div>
                 ) : caso.reso.verdetto === 'entro' || caso.reso.verdetto === 'fuori' ? (
                   // Tema A, PR 13 del piano (caso 44, Dan 07-12 "decidi tu"): il verdetto della finestra e' la card scura
                   // del thread. Il numero che conta sono i giorni dalla consegna; l'esito e' una pillola piena, a parole.
                   <div className={`cs-verdict hero ${caso.reso.verdetto === 'entro' ? 'cs-v-ok' : 'cs-v-no'}`}>
                     <div className="cs-vfin">
-                      <span className="cs-vfin-n">{caso.reso.giorni}<small>{caso.reso.giorni === 1 ? ' giorno dalla consegna' : ' giorni dalla consegna'}</small></span>
+                      {caso.reso.giorni != null && <span className="cs-vfin-n">{caso.reso.giorni}<small>{caso.reso.giorni === 1 ? ' giorno dalla consegna' : ' giorni dalla consegna'}</small></span>}
                       <span className={`ds-pill ${caso.reso.verdetto === 'entro' ? 'pos' : 'neg'}`}>{caso.reso.verdetto === 'entro' ? `entro i ${caso.reso.finestra} giorni` : `fuori dai ${caso.reso.finestra} giorni`}</span>
                     </div>
                     <b>Consegnato il {fmtData(caso.reso.delivered_at)}</b>

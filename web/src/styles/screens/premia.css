@@ -92,3 +92,6 @@
   .scr-premia .kpis:has(> .ds-kpi.hero) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .scr-premia .kpis:has(> .ds-kpi.hero) > .kpi:last-child:nth-child(even) { grid-column: auto; }
 }
+
+/* stato della salute non noto (nessuna riga dal controllo): pillola neutra, ne' verde ne' rossa */
+.scr-premia .ds-pill.nd { background: var(--surface-alt); color: var(--ink-muted); }

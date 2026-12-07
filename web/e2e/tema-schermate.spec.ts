@@ -36,6 +36,7 @@ mkdirSync(DIR, { recursive: true });
 const DEBUG = !!process.env.SCHERMATE_DEBUG;
 // SCHERMATE_LARGHEZZA=1280 rifa' gli stessi scatti sul desktop (07-12, caso 44); di default il telefono, 390 px
 const LARGA = Number(process.env.SCHERMATE_LARGHEZZA || 390);
+if (!Number.isInteger(LARGA) || LARGA < 320 || LARGA > 3840) throw new Error(`SCHERMATE_LARGHEZZA non valida: '${process.env.SCHERMATE_LARGHEZZA}'`);
 
 type Riga = Record<string, unknown>;
 
@@ -233,7 +234,11 @@ const SALUTE: Riga[] = [
   ['ce_cogs_mancanti', 'Vendite senza COGS', 2, 'warn'], ['ce_qromo_unresolved', 'Vendite Qromo non risolte', 0, 'ok'], ['giacenze_negative', 'Giacenze negative', 0, 'ok'],
   ['spese_categoria', 'Spese con categoria non valida', 0, 'ok'], ['spese_da_verificare', 'Spese da verificare', 4, 'warn'], ['sync_stock', 'Sync stock Shopify nelle ultime 2 ore', 0, 'ok'],
   ['shopify_token', 'Token Shopify valido', 0, 'ok'], ['period_mismatch', 'Periodi del CE coerenti', 0, 'ok'],
-].flatMap(([k, label, n, severity]) => [0, 1].map((fa) => ({ k, label, n, severity, day: giornoFa(fa) })));
+  ['ce_guard_letture', 'Letture fallite durante il run', 0, 'ok'],
+].flatMap(([k, label, n, severity]) => [0, 1].map((fa) => ({ k, label, n, severity, day: giornoFa(fa) })))
+  // SCHERMATE_SALUTE=senza: ce-guard non ha mai girato ("nessun check letto"); =fermo: ultimo giro tre giorni fa
+  .filter((r) => r.k !== 'ce_guard_letture' || process.env.SCHERMATE_SALUTE !== 'senza')
+  .map((r) => (r.k === 'ce_guard_letture' && process.env.SCHERMATE_SALUTE === 'fermo' ? { ...r, day: giornoFa(3) } : r));
 
 const SPESE: Riga[] = [
   ['ADDEBITO SDD META PLATFORMS IRELAND LTD FB.ME/ADS', -1240.5, 'MARKETING', 'Meta Ads', true, 'DA VERIFICARE (Meta Ads settembre)', null, 'approved', '2026-09-30'],
