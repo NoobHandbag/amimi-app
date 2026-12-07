@@ -191,7 +191,7 @@ console.log('\n===== v_evasione_mensile e v_clienti_coorti (migr 0182) =====');
   // netto_medio_cliente = spesa media dei clienti della coorte senza IVA. aov vuoto = solo ordini rimborsati, fuori anche dalla vista.
   const clienti = [];
   for (let da = 0; ; da += 1000) {
-    const pagina = arr(await get(`/v_clienti_rfm?aov=not.is.null&select=primo_ordine,monetary&order=email&limit=1000&offset=${da}`));
+    const pagina = arr(await get(`/v_clienti_rfm?aov=not.is.null&select=primo_ordine,monetary,ordini_vecchio_store&order=email&limit=1000&offset=${da}`));
     clienti.push(...pagina);
     if (pagina.length < 1000) break;
   }
@@ -201,12 +201,21 @@ console.log('\n===== v_evasione_mensile e v_clienti_coorti (migr 0182) =====');
     const s = spese.get(mese) ?? { tot: 0, n: 0 };
     spese.set(mese, { tot: s.tot + Number(c.monetary), n: s.n + 1 });
   }
-  const coorti = arr(await get('/v_clienti_coorti?select=coorte,netto_medio_cliente'));
+  // Dal 07-12 (migr 0224, flag clienti_storico_enabled): a storico acceso le coorti fino a 2026-02 contengono anche le
+  // clienti del SOLO vecchio store, che v_clienti_rfm non ha (le sue righe sono le email dell'app) e che da qui non si
+  // leggono (clienti_storico e' chiusa ad anon). Li' il netto medio non si ricalcola: si controlla che la coorte abbia
+  // almeno le clienti che v_clienti_rfm vi mette. Da 2026-03 il controllo resta quello di prima; a storico spento, tutto.
+  const storicoAcceso = clienti.some((c) => Number(c.ordini_vecchio_store) > 0);
+  const delVecchioStore = (c) => storicoAcceso && c.coorte.slice(0, 7) <= '2026-02';
+  const coorti = arr(await get('/v_clienti_coorti?select=coorte,clienti,netto_medio_cliente'));
   const storte = coorti.filter((c) => {
     const s = spese.get(c.coorte.slice(0, 7));
+    if (delVecchioStore(c)) return s != null && Number(c.clienti) < s.n;
     return !s || !near(s.tot / s.n / 1.22, Number(c.netto_medio_cliente));
   });
-  ok(coorti.length > 0 && storte.length === 0, `v_clienti_coorti: netto_medio_cliente senza IVA (${coorti.length} coorti, KO ${storte.length})`);
+  const nVecchie = coorti.filter(delVecchioStore).length;
+  ok(coorti.length > 0 && coorti.length > nVecchie && storte.length === 0,
+    `v_clienti_coorti: netto_medio_cliente senza IVA (${coorti.length} coorti, ${nVecchie} del vecchio store solo nel conteggio, KO ${storte.length})`);
 }
 
 console.log(`\n===== ${pass} passed, ${fail} failed =====`);

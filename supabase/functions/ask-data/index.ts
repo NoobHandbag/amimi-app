@@ -7,6 +7,8 @@
 // Ora ogni lettura (RPC compresa) ritenta una volta e poi risponde 503 esplicito (Regola Ferrea 20).
 // v8 (2026-10-28, migr 0176): lo schema nomina le viste Ads vive (v_ads_mensile su ads-sync, v_ads_periodo_14g, v_ads_swap),
 // con un solo livello per query su v_ads_periodo_14g e i rapporti ricalcolati dalle somme (Gate 2 G2-ADS-1/2).
+// v10 (2026-12-07, migr 0224): lo schema nomina v_ce_anno_prima (ogni voce del CE accanto allo stesso mese dell'anno prima,
+// il 2025 da ce_storico). Solo testo del prompt: guardie, modello e chiamate invariati.
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
@@ -41,6 +43,7 @@ Key relations:
 - v_inventory(codice, item, variant, categoria, giacenza_attuale, disponibili_da_vendere, valore, retail_price, cogs, last_sale, on_shopify, shopify_sold, qromo_sold, b2b_venduto)
 - v_ce_amimi_summary(year, month, omni_netto, online_netto, offline_netto, b2b_netto, cogs, compenso_soci, base_compenso_soci, mc1, mc2)  -- Amimì brand P&L (ONLY when asked for the brand / "solo Amimì"); sales start month 2
 - v_ce_totale(year, month, omni_netto, online_netto, offline_netto, cogs, compenso_soci, base_compenso_soci, mc1, mc2)  -- whole-business P&L, native/live, incl. January (NOT the old seed). DEFAULT for any P&L / conto economico / margini question. Costs are NEGATIVE; compenso_soci (partner compensation = rate from table ce_compensi_soci x base_compenso_soci) is a variable cost already INSIDE mc1 and mc2; base_compenso_soci = net sales ex VAT, net of refunds, WITHOUT the historical sales collected outside official revenue (gifts_offline kind 'vendita_fuori_fatturato', Jan-Sep 2026), which omni_netto of this view does contain; gifts have price 0.
+- v_ce_anno_prima(year, month, voce, valore, fonte, anno_prima, fonte_anno_prima, delta, delta_pct, mese_in_corso, confronto_parziale)  -- year-over-year: ONE ROW per month and P&L line (voce = a column name of v_ce_totale, e.g. 'online_lordo', 'omni_netto', 'mc1', 'mc2', 'marketing', plus 'online_ordini' = orders not fully refunded), with the same month one year earlier. confronto_parziale = true (Jan and Feb 2026 online_lordo/online_pezzi/online_ordini: the old store's online sales of those months are not in the app) has delta NULL: say the comparison is not available, never compute one. Use it for every "vs anno scorso / stesso mese del 2025 / year over year" question (filter by voce, never sum different voci). 2025 comes from fonte_anno_prima = 'ce_storico' (closing of the old Google Sheet, whole business, monthly only; no b2b and no compenso_soci lines in 2025, so 2026 mc1/mc2 also carry compenso_soci that 2025 did not have). mese_in_corso = true means the month is partial: say so, the comparison is not same-days.
 - qromo_sales(data date, codice, item, variant, quantita, prezzo, nome, cognome, year, month)  -- offline/POS sales
 - shopify_orders(order_id, created_at_shop, customer_name, gross_total, net_total, discount_total, year, month)
 - shopify_line_items(order_id, codice, lineitem_name, quantita, price, year, month)  -- online sales lines
