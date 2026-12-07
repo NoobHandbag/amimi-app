@@ -1,0 +1,9 @@
+/* ============================================================================
+   Materie prime (tema A, PR 18 del piano, caso 44, 07-12-2026): regole della sola schermata, sotto .scr-materiali
+   (pages/Materiali.tsx, su ogni vista). Il resto della pagina usa ancora le regole .mat-* di index.css.
+   ============================================================================ */
+
+/* tessera senza foto: grigia, il nome della categoria in inchiostro (prima un gradiente per categoria e il testo bianco).
+   Si torna ai colori con TINTE_CATEGORIA in Materiali.tsx: questa regola allora non trova piu' .mat-segno */
+.scr-materiali .mat-img.mat-segno { background: var(--surface-alt); color: var(--ink-muted); font-size: 12px; font-weight: 600; letter-spacing: 0; }
+.scr-materiali .mat-img.mat-segno.big { font-size: 15px; }

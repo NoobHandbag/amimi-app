@@ -254,6 +254,11 @@ export default function Salute({ onBack, chi, go, pin }: { onBack?: () => void; 
           <h2>Salute ecosistema: {overallLabel}</h2>
           {healthDay && <span className="sal-check">check {healthDay}</span>}
         </div>
+        {/* Tema A (caso 44, Dan 07-12 "decidi tu"): il numero grande della card scura sono le voci da guardare,
+            avvisi piu' da sistemare; solo con un giro di ce-guard letto, mai uno zero su un dato che manca */}
+        {health.day && (
+          <div className="sal-big"><span className="v">{warn.length + bad.length}</span><span className="l">{warn.length + bad.length === 1 ? 'voce da guardare' : 'voci da guardare'}</span></div>
+        )}
         <div className="ds-hbar">
           <div className="ok" style={{ flex: ok.length || 0.001 }} />
           <div className="warn" style={{ flex: warn.length || 0.001 }} />

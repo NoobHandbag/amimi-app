@@ -304,6 +304,11 @@ export default function Ordini({ pin, chi, initial, onMateriali }: { pin: string
     }).sort((a, b) => b.aperte - a.aperte || a.fornitore.localeCompare(b.fornitore));
   }, [grp]);
 
+  const inArrivo = useMemo(() => {
+    const aperti = byForn.filter((s) => s.aperte > 0);
+    return { pezzi: aperti.reduce((t, s) => t + s.pezzi, 0), fornitori: aperti.length, wip: aperti.reduce((t, s) => t + s.lines.filter((l) => !l.completo && l.wip).length, 0) };
+  }, [byForn]);
+
   if (err) return <div className="screen scr-ordini"><AppBar title="Ordini" /><div className="card err">Errore: {err}</div></div>;
 
   if (adding) return (
@@ -334,6 +339,17 @@ export default function Ordini({ pin, chi, initial, onMateriali }: { pin: string
         <div className="seg" style={{ marginBottom: 12 }}>
           <button type="button" className="on">Prodotti</button>
           <button type="button" onClick={onMateriali}>Materie prime</button>
+        </div>
+      )}
+      {/* Tema A (caso 44, Dan 07-12 "decidi tu"): la card scura e' il totale dei pezzi che mancano, la somma dei numeri a
+          destra di ogni fornitore; le righe a quantita' da definire (wip) non hanno un numero e si contano a parte */}
+      {inArrivo.fornitori > 0 && (
+        <div className="kpis ord-kpis">
+          <div className="ds-kpi hero">
+            <div className="v">{inArrivo.pezzi}</div>
+            <div className="l">Pezzi in arrivo</div>
+            <div className="s">da {inArrivo.fornitori} {inArrivo.fornitori === 1 ? 'fornitore' : 'fornitori'}{inArrivo.wip > 0 ? ` · ${inArrivo.wip} ${inArrivo.wip === 1 ? 'riga' : 'righe'} a quantità da definire` : ''}</div>
+          </div>
         </div>
       )}
       <button className="ds-btn primary full" onClick={() => setAdding(true)}><Icon name="plus" size={17} /> Nuovo ordine fornitore</button>
