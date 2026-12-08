@@ -3,7 +3,8 @@ import {
   fetchCeGrid, fetchDrillExpense, fetchDrillCogs, fetchDrillSales, fetchPackagingTariffa, shopifyOrderUrl,
 } from '../lib/api';
 import type { CeFull, DrillExp, DrillCogs, DrillSale, PackagingTariffa } from '../lib/api';
-import { nowMonth } from '../lib/helpers';
+import { nowYear, meseInCorso } from '../lib/helpers';
+import AnnoChips from '../components/AnnoChips';
 import ExportBtn from '../components/ExportBtn';
 import PrintBtn from '../components/PrintBtn';
 import AppBar from '../components/AppBar';
@@ -11,7 +12,6 @@ import Icon from '../components/Icon';
 import '../styles/screens/ce-dettagliato.css';
 
 const MESI = ['', 'Gen', 'Feb', 'Mar', 'Apr', 'Mag', 'Giu', 'Lug', 'Ago', 'Set', 'Ott', 'Nov', 'Dic'];
-const CUR = nowMonth();
 const eur = (n: number) => new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }).format(n || 0);
 const num = (n: number) => (n || 0).toLocaleString('it-IT');
 const pct = (n: number) => `${Math.round((n || 0) * 100)}%`;
@@ -86,8 +86,11 @@ function val(r: CeFull, k: string): number {
 
 type DrillState = { key: string; label: string; month: number; amount: number; loading: boolean; kind: string; note: string; expRows?: DrillExp[]; cogsRows?: DrillCogs[]; saleRows?: DrillSale[]; field?: string };
 
-export default function CeDetail({ onBack }: { onBack?: () => void }) {
+export default function CeDetail({ onBack, annoIniziale }: { onBack?: () => void; annoIniziale?: number }) {
   const [scope, setScope] = useState<Scope>('totale');
+  // B18a: anno scelto (default l'anno in corso, o quello scelto nel Cruscotto); per un anno passato CUR = 13, tutti i mesi chiusi
+  const [anno, setAnno] = useState<number>(annoIniziale ?? nowYear());
+  const CUR = meseInCorso(anno);
   const [mode, setMode] = useState<Mode>('eur');
   const [rows, setRows] = useState<CeFull[]>([]);
   const [loading, setLoading] = useState(true);
@@ -96,11 +99,11 @@ export default function CeDetail({ onBack }: { onBack?: () => void }) {
 
   useEffect(() => {
     setLoading(true);
-    fetchCeGrid(scope)
-      .then((d) => { setRows(d.filter((r) => r.month <= CUR)); setErr(null); })
+    fetchCeGrid(scope, anno)
+      .then((d) => { setRows(d.filter((r) => r.month <= meseInCorso(anno))); setErr(null); })
       .catch((e) => setErr(e instanceof Error ? e.message : String(e)))
       .finally(() => setLoading(false));
-  }, [scope]);
+  }, [scope, anno]);
 
   const months = useMemo(() => rows.map((r) => r.month).sort((a, b) => a - b), [rows]);
   const byMonth = useMemo(() => new Map(rows.map((r) => [r.month, r])), [rows]);
@@ -123,14 +126,14 @@ export default function CeDetail({ onBack }: { onBack?: () => void }) {
     setDrill(base);
     try {
       if (row.src.type === 'exp') {
-        if (scope === 'totale' && row.src.line === 'lvar' && month <= 2) {
+        if (scope === 'totale' && row.src.line === 'lvar' && anno === 2026 && month <= 2) {
           setDrill({ ...base, loading: false, kind: 'formula', note: 'A gennaio e febbraio la logistica variabile del CE Totale arriva dal blocco manuale ereditato dal Foglio (ce_totale_manual), non dalle spese scomponibili. Da marzo il drilldown mostra le singole spedizioni.' });
           return;
         }
-        const r = await fetchDrillExpense(row.src.line, month, scope === 'amimi');
+        const r = await fetchDrillExpense(row.src.line, month, scope === 'amimi', anno);
         setDrill({ ...base, loading: false, expRows: r, note: scope === 'amimi' ? 'Spese approvate con flag Amimì, categoria di questa voce.' : 'Tutte le spese approvate della categoria (brand + personali).' });
       } else if (row.src.type === 'cogs') {
-        const r = await fetchDrillCogs(month, scope === 'totale');
+        const r = await fetchDrillCogs(month, scope === 'totale', anno);
         setDrill({ ...base, loading: false, cogsRows: r, note: scope === 'totale' ? 'Venduto × costo, tutti i canali (gift inclusi nel Totale). Aggregato per prodotto.' : 'Venduto × costo (online, offline, B2B). Aggregato per prodotto.' });
       } else if (row.src.type === 'sales') {
         const canali = row.k.startsWith('online') || row.src.field === 'commissioni' || row.src.field === 'refund'
@@ -138,12 +141,12 @@ export default function CeDetail({ onBack }: { onBack?: () => void }) {
           : row.k.startsWith('offline')
             ? (scope === 'totale' ? ['offline', 'gift'] : ['offline'])
             : ['online', 'offline', ...(scope === 'totale' ? ['gift'] : []), ...(hasB2B ? ['b2b'] : [])];
-        const r = await fetchDrillSales(canali, month);
+        const r = await fetchDrillSales(canali, month, anno);
         setDrill({ ...base, loading: false, saleRows: r, field: row.src.field, note: row.src.field === 'commissioni' ? 'Commissioni di pagamento per ordine online.' : row.src.field === 'refund' ? 'Rimborsi Shopify del mese (netto IVA nel CE). Eventuali resi POS/Qromo e rettifiche manuali non sono qui.' : 'Ordini e scontrini che sommano a questa voce.' });
       } else if (row.src.type === 'sub') {
         setDrill({ ...base, loading: false, kind: 'sub' });
       } else if (row.k === 'packaging') {
-        const t = await fetchPackagingTariffa(month);
+        const t = await fetchPackagingTariffa(month, anno);
         setDrill({ ...base, loading: false, kind: 'formula', note: packagingNote(t, amount) });
       } else {
         setDrill({ ...base, loading: false, kind: 'formula', note: formulaNote(row.k, rec) });
@@ -182,7 +185,7 @@ export default function CeDetail({ onBack }: { onBack?: () => void }) {
     <div className="screen scr-ce">
       <AppBar title="CE dettagliato" onBack={onBack} backLabel="Home" actions={<>
         <PrintBtn />
-        <ExportBtn name={`ce_dettaglio_${scope}`} rows={() => shown.filter((r) => r.k && !r.grp && !r.pctOf).map((r) => {
+        <ExportBtn name={`ce_dettaglio_${scope}_${anno}`} rows={() => shown.filter((r) => r.k && !r.grp && !r.pctOf).map((r) => {
           const o: Record<string, string | number> = { voce: r.lab! };
           months.forEach((m) => { o[MESI[m]] = Math.round(val(byMonth.get(m)!, r.k!)); });
           return o;
@@ -190,6 +193,7 @@ export default function CeDetail({ onBack }: { onBack?: () => void }) {
       </>} />
 
       <div className="ctrlbar cedt-ctrl">
+        <AnnoChips anno={anno} setAnno={(a) => { setDrill(null); setAnno(a); }} />
         <div className="ds-seg">
           <button type="button" className={scope === 'amimi' ? 'on' : ''} onClick={() => setScope('amimi')}>Amimì</button>
           <button type="button" className={scope === 'totale' ? 'on' : ''} onClick={() => setScope('totale')}>Totale</button>
@@ -271,7 +275,7 @@ export default function CeDetail({ onBack }: { onBack?: () => void }) {
         </p>
       </section>
 
-      {drill && <Drawer d={drill} scope={scope} onClose={() => setDrill(null)} />}
+      {drill && <Drawer d={drill} scope={scope} anno={anno} onClose={() => setDrill(null)} />}
     </div>
   );
 }
@@ -303,7 +307,7 @@ function sparkline(vals: number[], r: RowDef) {
   );
 }
 
-function Drawer({ d, scope, onClose }: { d: DrillState; scope: Scope; onClose: () => void }) {
+function Drawer({ d, scope, anno, onClose }: { d: DrillState; scope: Scope; anno: number; onClose: () => void }) {
   useEffect(() => {
     const h = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
     document.addEventListener('keydown', h); return () => document.removeEventListener('keydown', h);
@@ -315,7 +319,7 @@ function Drawer({ d, scope, onClose }: { d: DrillState; scope: Scope; onClose: (
       <aside className="cedt-drawer" role="dialog" aria-label={`Dettaglio ${d.label}`}>
         <div className="cedt-dwhead">
           <button className="cedt-x" onClick={onClose} aria-label="Chiudi"><Icon name="close" size={18} /></button>
-          <div className="eyk">{MESI[d.month]} · {scope === 'amimi' ? 'Amimì' : 'Totale'}</div>
+          <div className="eyk">{MESI[d.month]} {anno} · {scope === 'amimi' ? 'Amimì' : 'Totale'}</div>
           <h3>{d.label}</h3>
           <div className={`amt ${d.key.startsWith('mc') && d.amount < 0 ? 'neg' : ''}`}>{d.key.endsWith('pezzi') ? num(d.amount) + ' pezzi' : money(d.amount)}</div>
         </div>

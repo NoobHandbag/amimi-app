@@ -134,9 +134,10 @@ function AppInterna() {
         {tab === 'materiali' && (matEnabled
           ? <Materiali chi={chi} onBack={() => go('home')} onProdotti={() => go('ordini')} />
           : <div className="screen"><AppBar title="Materie prime" onBack={() => go('home')} /><div className="card muted center">Sezione non attiva (flag mat_enabled spento).</div></div>)}
-        {tab === 'cruscotto' && <Report onBack={() => go('home')} onDetail={() => go('ce')} onAds={() => go('ads')} onVillaggio={vilEnabled ? () => go('villaggio') : undefined} onComportamento={behEnabled ? () => go('comportamento') : undefined} />}
+        {tab === 'cruscotto' && <Report onBack={() => go('home')} onDetail={(a) => go('ce', String(a))} onAds={() => go('ads')} onVillaggio={vilEnabled ? () => go('villaggio') : undefined} onComportamento={behEnabled ? () => go('comportamento') : undefined} />}
         {tab === 'ads' && <Ads onBack={() => go('home')} pin={pin} chi={chi} />}
-        {tab === 'ce' && <CeDetail onBack={() => go('home')} />}
+        {/* B18a: dal Cruscotto il CE dettagliato si apre sull'anno scelto li' */}
+        {tab === 'ce' && <CeDetail onBack={() => go('home')} annoIniziale={/^[0-9]{4}$/.test(param ?? '') ? Number(param) : undefined} />}
         {tab === 'margini' && <Margini onBack={() => go('home')} />}
         {tab === 'clienti' && <Clienti onBack={() => go('home')} />}
         {tab === 'salute' && <Salute onBack={() => go('home')} chi={chi} go={go} pin={pin} />}
