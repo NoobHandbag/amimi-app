@@ -111,5 +111,15 @@ console.log('\n== aliquote imposte 2027 (migr 0229) ==');
   t('0229: nessun grant', !/\bgrant\b/i.test(m.replace(/^--.*$/gm, '')));
 }
 
+console.log('\n== ErrorBoundary unico dentro <main> (frontend_arch-3, commit separato) ==');
+{
+  const app = read('web/src/App.tsx');
+  // l'ultimo <main> e' quello di AppInterna (il primo e' la schermata "Carico…" prima del login)
+  const main = app.slice(app.lastIndexOf('<main>'), app.lastIndexOf('</main>'));
+  t('dentro <main> c\'e\' un ErrorBoundary con key={tab}', /<main>\s*<ErrorBoundary key=\{tab\} titolo=\{TITOLI\[tab\]\}/.test(app));
+  t('chiude prima di </main>', /<\/ErrorBoundary>\s*<\/main>/.test(app));
+  t('la barra in basso resta fuori dal boundary', !main.includes('bottomnav') && app.indexOf('className="bottomnav"') > app.lastIndexOf('</main>') && main.includes('<ErrorBoundary key={tab}'));
+}
+
 console.log(`\n${ok} ok, ${ko} KO`);
 process.exit(ko ? 1 : 0);
