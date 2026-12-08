@@ -20,7 +20,7 @@
 | `shopify-sync-hourly` | :07 ogni ora | ordini Shopify nuovi + rimborsi/stato/evasione | chiave `shopify_sync` in `health_log` (dal 13-09: una riga al giorno, `error` = giro FERMATO per lettura fallita o cintura, nessun insert; ce-guard la rispecchia come `ce_shopify_sync` per il banner), `ce_shopify_doppioni`, `ce_shopify_reconcile` |
 | `shopify-stock-hourly` | :17 ogni ora | pull giacenze -> `shopify_stock` | `ce_sync_freshness` (warn se synced_at > 120 min) |
 | `shopify-autopush-hourly` | :27 ogni ora | push stock a Shopify (`realign_all`) | chiave `stock_autopush` in `health_log` (error se push falliti) |
-| `health-daily` | 06:00 | `refresh_health_log()` dai 14 detector di `v_health` | righe assenti in `health_log` per oggi |
+| `health-daily` | 06:00 | `refresh_health_log()` dai 12 detector di `v_health` (upsert, nessuna delete dalla migr 0233) | righe assenti in `health_log` per oggi |
 | `ce-guard-daily` | **`30 * * * *` = ogni ora al minuto :30** (il nome dice daily ma non lo e': verificato 31-07, 21 run in un giorno; il prefisso `ce_` delle chiavi esiste proprio per questo) | edge `ce-guard` action `run` (17 check `ce_*` dal v5) | righe `ce_*` assenti in `health_log` per oggi; `ce_guard_letture` > 0 = un check di quel giro puo' essere verde per finta |
 | `cs-sync-poll` | `*/2` | ingest posta cliente -> `cs_*` (tool assistenza, Fase 1) | `cs_sync` in `health_log`; NO-OP se `cs_enabled!='true'` |
 | `cs-classify` | `*/5` | classificatore CS (categoria+urgenza, Fase 2) `cs-classify` | NO-OP se `cs_enabled!='true'`; decoupled dall'ingest |
@@ -45,7 +45,7 @@ Punto di partenza: **`health_log` di oggi** (il banner rosso in Home compare se 
 | `ce_shopify_doppioni` | `v_shopify_doppioni` | righe ordine oltre i distinti / gruppi di righe ripetute / ordini senza righe. Dopo la migr 0117 (UNIQUE) non deve piu' capitare: se scatta, fermare i cron :07 e :27 (`cron.alter_job`, come migr 0116), backup e dedup come nella 0117, mai a mano |
 | `ce_guard_letture` | label con l'elenco | ce-guard ha letto male una fonte in quel giro: i check che ne dipendono possono essere verdi per finta, rilanciare `run` e guardare i log PostgREST ("Thread killed by timeout manager") |
 | `ce_expenses_da_verificare` | `v_expenses_review` | spese in coda di approvazione |
-| `shopify_orphan` / `qromo_orphan` / `dup_codice` / `period_mismatch` | `v_health` (detector migr 0035) | righe vendita non agganciate a un prodotto, duplicati di casing, date fuori bucket |
+| `shopify_orphan` / `qromo_orphan` / `period_mismatch` | `v_health` (detector migr 0035) | righe vendita non agganciate a un prodotto, date fuori bucket (`dup_codice` tolto dalla migr 0233: lo impedisce l'indice unico) |
 
 **Webhook Qromo che non consegna** (caso aperto al 06-07: 0 righe `source='qromo-direct'`, baseline 150 righe seed): guardare il bottone Log del webhook in console Qromo e confrontare con `select count(*) from qromo_sales where source='qromo-direct';`. Errore vero su un item -> la edge risponde non-200 e Qromo ritenta (idempotente).
 
