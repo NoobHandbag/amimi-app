@@ -20,8 +20,6 @@ export const ESCLUSI = {
   'features.mjs': { motivo: 'legge la produzione con la chiave di servizio: job invarianti-produzione', data: '2026-12-08' },
   'loyalty_smoke.mjs': { motivo: 'smoke di produzione in rete: job invarianti-produzione', data: '2026-12-08' },
   'flows.mjs': { motivo: 'scrive dati di prova, vuole AMIMI_TEST_URL e AMIMI_TEST_KEY di un progetto non di produzione', data: '2026-12-08' },
-  'foglio_ordine_golden.mjs': { motivo: 'golden a mano: SUPABASE_ACCESS_TOKEN, chiave Gemini e foto fuori da git', data: '2026-12-08' },
-  'mat_ai_golden.mjs': { motivo: 'golden a mano: SUPABASE_ACCESS_TOKEN, chiave Gemini e documenti fuori da git', data: '2026-12-08' },
   'chat_widget_browser.mjs': { motivo: 'vuole Playwright e il suo Chromium (prova a mano)', data: '2026-12-08' },
   'loyalty_page_harness.mjs': { motivo: 'banco di prova a mano: scrive una cartella da servire nel browser', data: '2026-12-08' },
   'lead_finto_hook.mjs': { motivo: 'modulo di appoggio di lead_letture_errore e lead_seed_indice, non un test', data: '2026-12-08' },
