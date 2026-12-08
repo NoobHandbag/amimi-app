@@ -9,6 +9,8 @@
 // con un solo livello per query su v_ads_periodo_14g e i rapporti ricalcolati dalle somme (Gate 2 G2-ADS-1/2).
 // v10 (2026-12-07, migr 0224): lo schema nomina v_ce_anno_prima (ogni voce del CE accanto allo stesso mese dell'anno prima,
 // il 2025 da ce_storico). Solo testo del prompt: guardie, modello e chiamate invariati.
+// v12 (2026-12-08, audit app B18b): niente piu' "Current year 2026" nel prompt: la data di oggi a Roma arriva con la
+// domanda e un mese senza anno e' la sua ultima occorrenza fino a oggi (la regola di assistant). Guardie e modello invariati.
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 import { utenteTeam } from '../_shared/accesso.ts';
 
@@ -62,10 +64,15 @@ Rules: prices are VAT-inclusive (netto = lordo/1.22, IVA 22%). expenses.costo is
 products.categoria values are exactly: BAG, PELLE, TESSUTO, ACCESSORI, ALTRO (BAG = le borse). Do NOT ILIKE '%borsa%'.
 For "quante borse / pezzi in magazzino" use SUM(giacenza_attuale) from v_inventory (optionally where categoria='BAG').
 For best-sellers / units sold per product, prefer v_inventory columns shopify_sold + qromo_sold + b2b_venduto (no need to re-aggregate the sales tables).
-Current year 2026. Use ILIKE for free-text names. Prefer the views. One SELECT only, no semicolons, no comments.
+Today's date (Europe/Rome) is given with the question. A month named without a year means its most recent occurrence up to today (the current month included). Use ILIKE for free-text names. Prefer the views. One SELECT only, no semicolons, no comments.
 Return ONLY the SQL, no markdown, no explanation.`;
 
 const MODEL = 'claude-sonnet-5-5';
+// v12: la data di oggi a Roma arriva con ogni domanda (prima "Current year 2026" fisso nel prompt: dal 1 gennaio
+// "vendite di novembre" avrebbe filtrato il 2027). Stessa formula di assistant (oggiRoma).
+function oggiRoma(ora: Date): string {
+  return new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Rome', year: 'numeric', month: '2-digit', day: '2-digit' }).format(ora);
+}
 
 function cleanSql(t: string): string {
   let s = (t || '').trim();
@@ -103,7 +110,7 @@ Deno.serve(async (req) => {
       headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
       body: JSON.stringify({
         model: MODEL, max_tokens: 1024, system: SCHEMA,
-        messages: [{ role: 'user', content: `Domanda: ${question}\nSQL:` }],
+        messages: [{ role: 'user', content: `Oggi e' ${oggiRoma(new Date())} (Europe/Rome).\nDomanda: ${question}\nSQL:` }],
       }),
     });
     const rj = await r.json();

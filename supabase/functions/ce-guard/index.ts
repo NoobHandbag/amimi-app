@@ -51,6 +51,11 @@
 //   il cron per ce-guard e resta com'e'.
 // v14 (2026-12-07, migr 0222): check WARN `ce_packaging_taratura` (tariffa del packaging da acquisti: salto oltre il 25%
 // sul mese prima o 4 mesi senza acquisti PACKAGING). Test `node tests/packaging_tariffa.mjs`.
+// v16 (2026-12-08, audit app B18b + A8): (a) invarianti MC1/MC2 su YEAR-1 e YEAR: da gennaio i mesi dell'anno prima
+//   ancora da chiudere restano sorvegliati (prima solo l'anno corrente). (b) check B `ce_sku_unmapped_active` salta i
+//   codici di `non_product_codici` (GIFT_CARD teneva acceso un warn perenne). (c) `ce_expenses_da_verificare` passa a
+//   severity `info`: e' una coda di lavoro, non un allarme; `problems` e `all_green` non contano gli `info`.
+//   Test `node tests/anno_2027_guardie.mjs`.
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 import { APP_URL, canaleEffettivo, consegnaAvviso, inviaPush } from '../_shared/push.ts';
 import type { Canale, EsitoPush } from '../_shared/push.ts';
@@ -182,16 +187,17 @@ Deno.serve(async (req) => {
   const add = (k: string, label: string, n: number, bad: 'warn' | 'error' = 'error') =>
     checks.push({ k, label, n, severity: n === 0 ? 'ok' : bad });
 
-  // 1) invarianti MC1/MC2 su entrambi i CE (tolleranza 2 cent)
+  // 1) invarianti MC1/MC2 su entrambi i CE (tolleranza 2 cent). v16: anche l'anno prima, perche' a gennaio e febbraio
+  // i mesi dell'anno appena finito sono ancora aperti e si chiudono settimane dopo.
   let mcViol = 0; const mcDetails: string[] = [];
   for (const [ce, view] of [['amimi', 'v_ce_amimi_summary'], ['totale', 'v_ce_totale']] as const) {
-    const { data: rows } = read(view, await sb.from(view).select('*').eq('year', YEAR));
+    const { data: rows } = read(view, await sb.from(view).select('*').in('year', [YEAR - 1, YEAR]));
     for (const r of rows ?? []) {
       // compenso_soci (migr 0154) e' un costo variabile: N() lo vale 0 se la colonna non c'e' ancora
       const mc1c = N(r.omni_netto) + N(r.cogs) + N(r.packaging) + N(r.commissioni) + N(r.logistica_var) + N(r.resi) + N(r.compenso_soci);
       const mc2c = N(r.mc1) + N(r.salari) + N(r.tasse) + N(r.logistica_mag) + N(r.opex) + N(r.eventi) + N(r.marketing);
-      if (Math.abs(mc1c - N(r.mc1)) > 0.02) { mcViol++; mcDetails.push(`${ce} M${r.month} mc1`); }
-      if (Math.abs(mc2c - N(r.mc2)) > 0.02) { mcViol++; mcDetails.push(`${ce} M${r.month} mc2`); }
+      if (Math.abs(mc1c - N(r.mc1)) > 0.02) { mcViol++; mcDetails.push(`${ce} ${r.year}-M${r.month} mc1`); }
+      if (Math.abs(mc2c - N(r.mc2)) > 0.02) { mcViol++; mcDetails.push(`${ce} ${r.year}-M${r.month} mc2`); }
     }
   }
   add('ce_invarianti_mc', 'Invarianti MC1/MC2 (netto-variabili-fissi)' + (mcDetails.length ? ': ' + mcDetails.join(', ') : ''), mcViol);
@@ -235,9 +241,10 @@ Deno.serve(async (req) => {
   const { count: badCat } = read('expenses categoria', await sb.from('expenses').select('*', { count: 'exact', head: true }).eq('categoria_valid', false));
   add('ce_expenses_categoria', 'Spese con CATEGORIA non valida', badCat ?? 0);
 
-  // 6) spese in coda di revisione (informativo)
+  // 6) spese in coda di revisione (informativo). v16: severity `info`, non `warn`: e' una coda di lavoro sempre piena a
+  // fine mese, e un arancio perenne insegnava a non guardare Salute (audit app 2026-12, gap7-1).
   const { count: pend } = read('v_expenses_review', await sb.from('v_expenses_review').select('*', { count: 'exact', head: true }));
-  add('ce_expenses_da_verificare', 'Spese in coda di revisione', pend ?? 0, 'warn');
+  checks.push({ k: 'ce_expenses_da_verificare', label: 'Spese in coda di revisione', n: pend ?? 0, severity: (pend ?? 0) === 0 ? 'ok' : 'info' });
 
   // 7) DRIFT dei mesi chiusi: i numeri del passato NON devono muoversi
   const { data: drift } = read('v_ce_drift', await sb.from('v_ce_drift').select('*'));
@@ -333,7 +340,11 @@ Deno.serve(async (req) => {
   // Nota: si guarda il codice RISOLTO, non lo SKU grezzo (shopify_stock non lo conserva). Uno SKU
   // sbagliato ma recuperato dall'alias del titolo finisce sul codice giusto: lo stock va dove deve,
   // quindi non e' un guasto e non compare qui. Per scelta: qui stanno solo le schede che NON ricevono stock.
-  const unmapped = (stockRows ?? []).filter((s) => s.shopify_status === 'active' && !invByNorm.has(norm(s.codice as string)));
+  // v16: i codici di non_product_codici (GIFT_CARD, ...) non sono merce: una loro scheda attiva non deve ricevere stock.
+  // Lettura fallita = nessuna esclusione (il check resta piu' severo, mai piu' muto) e ce_guard_letture lo dice.
+  const { data: npcRows } = read('non_product_codici', await sb.from('non_product_codici').select('codice'));
+  const nonProdotti = new Set((npcRows ?? []).map((r) => norm(r.codice as string)));
+  const unmapped = (stockRows ?? []).filter((s) => s.shopify_status === 'active' && !invByNorm.has(norm(s.codice as string)) && !nonProdotti.has(norm(s.codice as string)));
   add('ce_sku_unmapped_active',
     `Schede Shopify attive con codice non a catalogo (stock mai spinto): ${unmapped.length}`
     + (unmapped.length ? ' · ' + unmapped.slice(0, 2).map((s) => `"${s.shopify_title}" (${s.codice ?? 'nessun codice'})`).join(' | ') : ''),
@@ -442,7 +453,7 @@ Deno.serve(async (req) => {
   // chiavi ce_* di oggi non piu' nell'insieme corrente (check rinominato o tolto): pulizia controllata, non fatale.
   const { error: staleErr } = await sb.from('health_log').delete().eq('day', today).like('k', 'ce_%').not('k', 'in', `(${checks.map((c) => c.k).join(',')})`);
 
-  const problems = checks.filter((c) => c.severity !== 'ok');
+  const problems = checks.filter((c) => c.severity !== 'ok' && c.severity !== 'info');
 
   // NOTIFICHE ATTIVE (ntfy, 2026-07-09): al CAMBIO dell'insieme dei problemi ERROR manda una push
   // al topic ntfy del titolare (app sul telefono). "Solo su cambio" = niente spam orario; la firma
