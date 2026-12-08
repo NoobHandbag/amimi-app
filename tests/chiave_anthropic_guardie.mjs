@@ -37,7 +37,7 @@ console.log('\n== ask-data ==');
 t('chiave dal segreto ANTHROPIC_API_KEY, chiave assente -> needs_key', ENV.test(ASK) && /needs_key: true/.test(ASK));
 t('modello claude-sonnet-5-5 sull\'API Messages', /const MODEL = 'claude-sonnet-5-5';/.test(ASK) && /api\.anthropic\.com\/v1\/messages/.test(ASK));
 t('nessuna traccia di Gemini ne\' di app_flags', !/gemini|generativelanguage|app_flags/i.test(ASK));
-t('lo schema va nel system, la domanda nel messaggio', /system: SCHEMA/.test(ASK) && /content: `Domanda: \$\{question\}\\nSQL:`/.test(ASK));
+t('lo schema va nel system, la domanda nel messaggio', /system: SCHEMA/.test(ASK) && /content: `(Oggi e' \$\{oggiRoma\(new Date\(\)\)\} \(Europe\/Rome\)\.\\n)?Domanda: \$\{question\}\\nSQL:`/.test(ASK));
 
 const SRC_ASK = readFileSync(ROOT + 'supabase/functions/ask-data/index.ts', 'utf8').replace(/\r\n/g, '\n');
 const cleanSql = new Function(stripTypeScriptTypes(SRC_ASK.match(/function cleanSql[\s\S]*?\n}/)[0]) + '\nreturn cleanSql;')();

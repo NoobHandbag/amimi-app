@@ -8,7 +8,17 @@
 // v9 (2026-10-28, migr 0176): ads_summary su tutti i mesi della serie viva (ads-sync), con fonte e ultimo_giorno.
 // v10 (2026-12-03, ordine #2245): correct_sale, una vendita battuta col prodotto sbagliato (tutta o in parte) si corregge
 // dal telefono. Anteprima sempre per prima; si scrive solo con dry_run:false e conferma = pezzi visti nell'anteprima.
+// v12 (2026-12-08, audit app B18b): pnl_summary accetta `year` (default l'anno in corso a Roma, prima getFullYear in UTC):
+// da gennaio i mesi dell'anno appena finito restano leggibili. Anno non intero o fuori 2020-2100 = anno in corso.
 import { createClient } from 'jsr:@supabase/supabase-js@2';
+
+// ==== PURE:mcp-anno BEGIN ====
+function annoRichiesto(v: unknown, ora: Date): number {
+  const corrente = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Rome', year: 'numeric' }).format(ora));
+  const y = Number(v);
+  return v != null && v !== '' && Number.isInteger(y) && y >= 2020 && y <= 2100 ? y : corrente;
+}
+// ==== PURE:mcp-anno END ====
 
 const SB_URL = Deno.env.get('SUPABASE_URL')!;
 const sb = createClient(SB_URL, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
@@ -37,8 +47,8 @@ const TOOLS = [
     inputSchema: { type: 'object', properties: { limit: { type: 'number' } } } },
   { name: 'sku_availability', description: 'Disponibilità SKU: acquistabili, in-stock-non-pubblicati, pubblicati-esauriti.',
     inputSchema: { type: 'object', properties: {} } },
-  { name: 'pnl_summary', description: 'Conto Economico per mese, anno in corso: netto, MC1, MC2 e compenso soci (costo variabile, incluso in MC1 e MC2). scope "totale" = intera azienda (default, come le schermate della app), "amimi" = solo brand.',
-    inputSchema: { type: 'object', properties: { scope: { type: 'string', enum: ['totale', 'amimi'] } } } },
+  { name: 'pnl_summary', description: 'Conto Economico per mese di un anno (year, default l\'anno in corso a Roma; per i mesi dell\'anno prima passa year): netto, MC1, MC2 e compenso soci (costo variabile, incluso in MC1 e MC2). scope "totale" = intera azienda (default, come le schermate della app), "amimi" = solo brand.',
+    inputSchema: { type: 'object', properties: { scope: { type: 'string', enum: ['totale', 'amimi'] }, year: { type: 'number' } } } },
   { name: 'ads_summary', description: "Meta Ads per mese, tutti i mesi in ordine (year, month): spesa, acquisti, valore, ROAS, fonte, ultimo_giorno. Dal 20-06-2026 serie viva da ads-sync (livello ad, aggiornata ogni giorno, fonte 'ads-sync'; ultimo_giorno = ultimo giorno letto del mese); prima la vecchia serie ETL a livello campagna (fonte 'meta_ads_daily'; giugno 2026 = 'misto'). Acquisti e valore sono attribuiti da Meta, NON ordini Shopify. Domande per creativita', campagna o adset e 14 giorni contro i 14 prima: usa ask_data (viste v_ads_swap, v_ads_periodo_14g).",
     inputSchema: { type: 'object', properties: {} } },
   { name: 'ask_data', description: 'Domanda in linguaggio naturale sui dati (NL->SQL, sola lettura).',
@@ -104,7 +114,7 @@ async function callTool(name: string, args: Record<string, unknown>) {
     case 'pnl_summary': {
       const scope = args.scope === 'amimi' ? 'amimi' : 'totale';
       const view = scope === 'amimi' ? 'v_ce_amimi_summary' : 'v_ce_totale';
-      const year = new Date().getFullYear();
+      const year = annoRichiesto(args.year, new Date());
       const { data, error } = await retryOnce(() => sb.from(view).select('month,omni_netto,compenso_soci,mc1,mc2').eq('year', year).order('month'));
       if (error) return readFailed(view, error.message);
       return textResult({ scope, year, mesi: data ?? [] });

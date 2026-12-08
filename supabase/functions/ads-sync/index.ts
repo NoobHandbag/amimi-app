@@ -7,7 +7,7 @@
 // scrive health_log 'ads_sync' warn e ritorna ok (no-op sicuro). PIN-gated come le altre edge.
 // Idempotente: upsert su (date,ad_id), (ad_id), (product_set_id,retailer_id) e (level,object_id,window_key).
 //
-// Sorgente: Meta Graph v21.0, account act_686034712784477, catalogo 916048904718661 ("catalogo Amimi Shopify").
+// Sorgente: Meta Graph v25.0 (dalla v1.7; prima v21.0), account act_686034712784477, catalogo 916048904718661 ("catalogo Amimi Shopify").
 // Il mapping creativita'->prodotto e' via catalogo: creative.product_set_id -> prodotti del set ->
 // retailer_id -> codice_norm dell'app (best-effort in v1, vedi resolveCodice_).
 //
@@ -33,6 +33,9 @@
 //  `purchases_click` e `purchase_value_click` (acquisti da click entro 7 giorni); la differenza col totale sono gli
 //  acquisti "solo visti" (visualizzazione entro 1 giorno). Servono alla card mensile della pagina Ads (regola di Dan
 //  del 07-12: le ads si giudicano anche col ROAS dei soli click).
+// v1.7 (2026-12-08, audit B19): Graph v25.0 al posto di v21.0, che Meta toglie il 21-01-2027 e che gia' aggiornava
+//  d'ufficio a v25.0 (header di risposta del 07-12): stessi campi, stesso comportamento. Ogni fetch verso Meta ha un
+//  tetto di META_FETCH_MS, come beh-sync: una connessione appesa chiude il giro in errore invece di tenerlo aperto.
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 import { utenteTeam } from '../_shared/accesso.ts';
 
@@ -57,8 +60,9 @@ const POSTGREST_CAP = 1000;
 // riportarlo in querystring e un rigetto di fetch cita l'URL intero: si redige sempre, prima di scrivere.
 const redact_ = (s: string) => String(s ?? '').replace(/access_token=[^&\s)]*/gi, 'access_token=***');
 
-const GRAPH = 'https://graph.facebook.com/v21.0';
+const GRAPH = 'https://graph.facebook.com/v25.0';
 const AD_ACCOUNT = 'act_686034712784477';
+const META_FETCH_MS = 30000;
 // v1.5: giorni riletti dal giro del cron. Con 1 (solo ieri) un giro saltato lasciava quel giorno senza spesa per sempre
 // (03-11: il giro del 04-11 non e' partito col blocco di quota Supabase). 7 come beh-sync: un fermo fino a 6 giorni si
 // recupera da solo, e gli acquisti che Meta attribuisce nei giorni dopo (finestra di 7 giorni dal click) si aggiornano.
@@ -119,7 +123,7 @@ async function metaGetAll_(token: string, firstUrl: string, maxPages = 25): Prom
   let url: string | null = firstUrl;
   let page = 0;
   while (url && page++ < maxPages) {
-    const resp = await fetch(url, { headers: H });
+    const resp = await fetch(url, { headers: H, signal: AbortSignal.timeout(META_FETCH_MS) });
     const bodyTxt = await resp.text();
     if (!resp.ok) throw new Error(`HTTP ${resp.status} — ${redact_(bodyTxt).slice(0, 300)}`);
     const jd = JSON.parse(bodyTxt);
@@ -133,7 +137,7 @@ async function metaGetAll_(token: string, firstUrl: string, maxPages = 25): Prom
 }
 // Nodo singolo (B4): /act_xxx?fields=... ritorna un oggetto, non {data:[...]}.
 async function metaGetOne_(token: string, url: string): Promise<Record<string, any>> {
-  const resp = await fetch(url, { headers: { accept: 'application/json', authorization: `Bearer ${token}` } });
+  const resp = await fetch(url, { headers: { accept: 'application/json', authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(META_FETCH_MS) });
   const txt = await resp.text();
   if (!resp.ok) throw new Error(`HTTP ${resp.status} — ${redact_(txt).slice(0, 300)}`);
   const jd = JSON.parse(txt);

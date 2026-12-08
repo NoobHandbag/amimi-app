@@ -1,4 +1,4 @@
-// loyalty-orders v3 — Premia Fase 2: accredito punti sugli ACQUISTI + STORNO resi. Modulo ISOLATO (Regola 19),
+// loyalty-orders v4: Premia Fase 2: accredito punti sugli ACQUISTI + STORNO resi. Modulo ISOLATO (Regola 19),
 // flag loyalty_purchase_enabled default OFF: le azioni che scrivono sono NO-OP, `dryRun` e `diag` restano leggibili.
 // v3 (2026-09-21, quest audit Area Membri, Fase 6 bundle B):
 //   T20 Admin API GraphQL pinnata ad API_VERSION (la REST 2024-01 era ritirata e servita in fall-forward); il bucket REST
@@ -14,6 +14,8 @@
 //   L7  partially_refunded accreditati per intero e poi stornati in proporzione (stesso modello, ledger leggibile).
 //   order_name nell'accredito (RPC a 5 argomenti): ponte verso shopify_orders / shopify_line_items (guardaroba dal DB).
 //   Ordini `test` (gateway fittizio) mai accreditati.
+// v4 (2026-12-08, audit B13): nel giro `run` i gia' accreditati si tolgono PRIMA del tetto MAX_CREDIT_RUN (lettura
+//   controllata di loyalty_order_credits, lottoAccrediti in lib.ts); resto > 0 = health warn.
 // Il client non decide MAI i punti: floor(subtotale * loyalty_euro_per_point), UNA volta per ordine (RPC atomica
 // loyalty_credit_order, Regola 20). NON tocca CE / stock / Qromo: scrive solo loyalty_* e il cursore in app_flags.
 //
@@ -25,6 +27,7 @@
 //   refunds  (a mano): solo la coda DB v_loyalty_refunds_due -> storno.
 //   diag     (a mano): versione API richiesta/servita, scope del token, flag; nessuna scrittura.
 import { createClient } from 'jsr:@supabase/supabase-js@2';
+import { chunk, lottoAccrediti } from './lib.ts';
 
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
 const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { ...cors, 'Content-Type': 'application/json' } });
@@ -148,6 +151,17 @@ Deno.serve(async (req) => {
   const preview = (list: Order[]) => list.slice(0, 5).map((o) => ({ order: o.name, created_at: iso(o.created_at), status: o.status, cust: o.customer, base: o.base, points: pointsOf(o), refunded: o.refunded }));
   const stimaStorno = (o: Order) => o.refunded > 0 && o.base > 0 ? Math.min(pointsOf(o), Math.floor(pointsOf(o) * Math.min(o.refunded / o.base, 1))) : 0;
 
+  // id gia' accreditati fra i candidati. Solo righe con order_name: quelle senza passano ancora dalla RPC, che lo completa.
+  const giaAccreditati = async (ids: string[]) => {
+    const out = new Set<string>();
+    for (const part of chunk(ids, 200)) {
+      const { data, error } = await retryOnce(() => sb.from('loyalty_order_credits').select('shopify_order_id').in('shopify_order_id', part).not('order_name', 'is', null));
+      if (error) throw new Error(`loyalty_order_credits: ${error.message}`);
+      for (const r of (data ?? []) as Array<{ shopify_order_id: string }>) out.add(String(r.shopify_order_id));
+    }
+    return out;
+  };
+
   // coda DB degli storni dovuti (shopify_orders.refund_amount): letta a fine giro e con l'action 'refunds'
   const dueFromDb = async (limit: number) => {
     const { data, error } = await retryOnce(() => sb.from('v_loyalty_refunds_due').select('shopify_order_id, order_name, points, points_reversed, target, refund_amount').limit(limit));
@@ -179,15 +193,17 @@ Deno.serve(async (req) => {
     try { orders = await pullOrders(q, 'UPDATED_AT', 8); } catch (e) { return fail('Shopify', String(e instanceof Error ? e.message : e), 502); }
     const cands = orders.filter((o) => creditable(o) && o.created_at >= launchMs).sort((a, b) => a.created_at - b.created_at);
     const refunds = orders.filter((o) => o.refunded > 0);
-    const batch = cands.slice(0, MAX_CREDIT_RUN);
-    const resto = cands.length - batch.length;
+    // lettura fallita = nessun filtro (comportamento v3, la PK protegge) e giro in errore: il cursore non avanza
+    let gSet = new Set<string>(); let giaErr = '';
+    try { gSet = await giaAccreditati(cands.map((o) => o.id)); } catch (e) { giaErr = String(e instanceof Error ? e.message : e); }
+    const { batch, gia, resto } = lottoAccrediti(cands, gSet, MAX_CREDIT_RUN);
     if (dryRun) {
       let inCoda = -1; try { inCoda = (await dueFromDb(50)).length; } catch { /* solo anteprima */ }
       return json({ ok: true, dryRun: true, api_version: servedVersion || API_VERSION, launch: launchIso, window_from: iso(sinceMs), fetched: orders.length,
-        candidati: cands.length, in_questo_giro: batch.length, resto, punti_stimati: batch.reduce((s, o) => s + pointsOf(o), 0),
+        candidati: cands.length, gia_accreditati: gia, in_questo_giro: batch.length, resto, errore_lettura: giaErr || undefined, punti_stimati: batch.reduce((s, o) => s + pointsOf(o), 0),
         con_rimborso: refunds.length, storno_coda_db: inCoda, preview: preview(batch) });
     }
-    let credited = 0, added = 0, skipped = 0, reversed = 0, reversedOrders = 0, dbReversed = 0, dbOrders = 0; const errors: string[] = [];
+    let credited = 0, added = 0, skipped = 0, reversed = 0, reversedOrders = 0, dbReversed = 0, dbOrders = 0; const errors: string[] = giaErr ? [giaErr] : [];
     for (const o of batch) {
       try { const r = await credit(o); if (r.credited) { credited++; added += r.pts; } else skipped++; }
       catch (e) { if (errors.length < 5) errors.push(String(e instanceof Error ? e.message : e)); }
@@ -207,11 +223,11 @@ Deno.serve(async (req) => {
       const { error: curErr } = await sb.from('app_flags').upsert({ key: 'loyalty_orders_last_run', value: iso(nowMs) }, { onConflict: 'key' });
       if (curErr) errors.push(`cursore: ${curErr.message}`);
     }
-    const label = `orders v3: letti ${orders.length}, candidati ${cands.length}, accreditati ${credited} (+${added} pt), gia'/skip ${skipped}, resto ${resto}, stornati ${reversedOrders} ord (-${reversed} pt) + coda DB ${dbOrders} ord (-${dbReversed} pt)`
+    const label = `orders v4: letti ${orders.length}, candidati ${cands.length}, gia' accreditati ${gia}, accreditati ${credited} (+${added} pt), gia'/skip ${skipped}, resto ${resto}, stornati ${reversedOrders} ord (-${reversed} pt) + coda DB ${dbOrders} ord (-${dbReversed} pt)`
       + (errors.length ? `, ERRORI ${errors.length}: ${errors.slice(0, 3).join(' | ')}` : '') + versionNote();
-    await health(label, errors.length, errors.length ? 'error' : versionMismatch() ? 'warn' : 'ok');
+    await health(label, errors.length, errors.length ? 'error' : (versionMismatch() || resto > 0) ? 'warn' : 'ok');
     return json({ ok: true, api_version: servedVersion || API_VERSION, launch: launchIso, window_from: iso(sinceMs), fetched: orders.length, candidati: cands.length,
-      credited, added, skipped, resto, reversed_orders: reversedOrders, reversed_points: reversed, db_reversed_orders: dbOrders, db_reversed_points: dbReversed,
+      gia_accreditati: gia, credited, added, skipped, resto, reversed_orders: reversedOrders, reversed_points: reversed, db_reversed_orders: dbOrders, db_reversed_points: dbReversed,
       errors: errors.length ? errors : undefined });
   }
 

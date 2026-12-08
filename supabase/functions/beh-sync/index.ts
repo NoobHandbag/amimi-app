@@ -9,7 +9,7 @@
 // Idempotente a DB (Regola 20): upsert sulla PK order_gid_num; ogni lettura ha l'error controllato; tetto per giro.
 //
 // v2 (passo 2 della Fase 3, decisione D3 del 25-10): passo `meta`. Link click, outbound click e LPV per annuncio e
-// giorno dalla STESSA lettura insights (Graph v21.0, account di ads-sync, token Meta di app_config solo in header),
+// giorno dalla STESSA lettura insights (Graph v25.0 dal 08-12, prima v21.0; account di ads-sync, token Meta di app_config solo in header),
 // in beh_meta_outbound_daily con upsert su (date, ad_id). La sync delle ads non si tocca: la spesa resta sua.
 //
 // v4 (2026-12-01, migr 0217, richiesta di Dan del 27-11 "paragonare i canali fra traffico e ordini"): passo `sessioni`.
@@ -17,6 +17,9 @@
 // read_reports, provato col token il 27-11), con la classe del canale calcolata qui (PURE:beh-sessioni, stesse famiglie
 // di srcClass_). ShopifyQL puo' togliere una combinazione rileggendo, quindi niente upsert: i giorni della finestra si
 // sostituiscono in blocco con la RPC beh_sessioni_sostituisci, che fallisce se un giorno della finestra non ha righe.
+//
+// v4.1 (2026-12-08, audit B19): passo `meta` su Graph v25.0 insieme ad ads-sync v1.7 (v21.0 esce il 21-01-2027 e Meta
+// la serviva gia' come v25.0). Nessun altro cambio: i campi di META_FIELDS restano uguali.
 //
 // Azioni (POST JSON, sempre con `pin`, come le altre edge del cron):
 //   run      (cron 06:19 UTC) `step`: 'ordini' -> ordini CREATI negli ultimi 7 giorni di Roma (finestra mobile: un giro
@@ -42,7 +45,7 @@ const PAGE = 50;                      // ordini per pagina GraphQL (costo per no
 const MAX_ORDINI_RUN = 500;           // Regola 20c: tetto del giro normale (oggi 4-6 ordini al giorno)
 const MAX_ORDINI_BACKFILL = 1000;     // tetto di un blocco di backfill
 const MAX_BACKFILL_DAYS = 62;
-const GRAPH = 'https://graph.facebook.com/v21.0';   // come ads-sync
+const GRAPH = 'https://graph.facebook.com/v25.0';   // come ads-sync (dal 08-12, prima v21.0)
 const AD_ACCOUNT = 'act_686034712784477';
 const META_MAX_PAGES = 25;            // pagine da 500 righe: oltre = errore dichiarato, mai un giorno parziale
 // una sola lista di campi per diag e giro: un outbound_clicks tolto da una delle due non deve passare in silenzio

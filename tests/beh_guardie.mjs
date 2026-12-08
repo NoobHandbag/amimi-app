@@ -326,8 +326,9 @@ console.log('\n== Edge beh-sync: flag, accessi, scritture solo beh_*, token ==')
     && /const STEPS = \['ordini', 'meta', 'sessioni'\];/.test(SRC));
   t('28g token controllato per passo (meta non chiede il token Shopify, ordini e sessioni si\')', /if \(\(step === 'ordini' \|\| step === 'sessioni'\) && !token\) return fail\('token'/.test(SRC) && /if \(step === 'meta' && !metaToken\) return fail\('token'/.test(SRC));
   t('28h metaGet: nodo singolo solo alla prima pagina', /if \(!Array\.isArray\(j\?\.data\)\) \{ if \(pages === 1\) return \[j\]; throw new Error/.test(SRC));
-  t('28c stessa Graph e stesso account di ads-sync', /const GRAPH = 'https:\/\/graph\.facebook\.com\/v21\.0';/.test(SRC) && /const AD_ACCOUNT = 'act_686034712784477';/.test(SRC)
-    && read('supabase/functions/ads-sync/index.ts').includes("const GRAPH = 'https://graph.facebook.com/v21.0';") && read('supabase/functions/ads-sync/index.ts').includes("const AD_ACCOUNT = 'act_686034712784477';"));
+  // B19 (08-12): v25.0, la versione che Meta serviva gia' al posto della v21.0 (rimossa il 21-01-2027)
+  t('28c stessa Graph e stesso account di ads-sync', /const GRAPH = 'https:\/\/graph\.facebook\.com\/v25\.0';/.test(SRC) && /const AD_ACCOUNT = 'act_686034712784477';/.test(SRC)
+    && read('supabase/functions/ads-sync/index.ts').includes("const GRAPH = 'https://graph.facebook.com/v25.0';") && read('supabase/functions/ads-sync/index.ts').includes("const AD_ACCOUNT = 'act_686034712784477';"));
   t('29 ogni messaggio verso health_log e risposta passa dal redattore', /label: redact_\(label\)\.slice\(0, 500\)/.test(SRC) && /json\(\{ error: `\$\{where\}: \$\{redact_\(msg\)\}` \}/.test(SRC));
   t('30 API GraphQL pinnata come loyalty-orders', /const API_VERSION = '2026-07';/.test(SRC));
 }
