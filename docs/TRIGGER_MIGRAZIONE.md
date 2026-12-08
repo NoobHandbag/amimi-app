@@ -68,7 +68,7 @@
 
 ## 2b. Parity CE finale (audit 03-07) — PASSATA, con il Master in torto sui delta
 
-- **Riferimento congelato:** `audit/Amimi_Master_2026_V2_REFERENCE_PRE-CUTOVER_2026-07-03.xlsx` (tolto dal repo l'08-12-2026, repo pubblico: la copia la tiene il proprietario fuori dal repo). Script di verifica: `scripts/ce_parity.py` (Master export vs viste live, tutte le voci, mesi 1–7).
+- **Riferimento congelato:** l'export del Master pre-cutover (03-07-2026), tenuto fuori dal repo (tolto da HEAD l'08-12-2026; `*.xlsx` e `audit/` ignorati). Script di verifica: `scripts/ce_parity.py` (Master export vs viste live, tutte le voci, mesi 1–7).
 - **Riallineamento pre-check:** expenses 237→278 (replace), gifts 126→130, meta 128→130, purchases +2 (append `ARR_*_20260708`), via `etl-load` temporanea (ridispiegata e SUBITO ritirata a stub 410). Qromo e B2B già pari (il forwarder orario tiene Qromo corrente).
 - **Esito:** fissi (salari/tasse/logistica/opex/eventi) ESATTI gen–giu su entrambi i CE; offline (Qromo) ESATTO; COGS/commissioni/logistica var/resi esatti o ±0,07.
 - **Delta residui — TUTTI spiegati, e quasi tutti errori del MASTER:**

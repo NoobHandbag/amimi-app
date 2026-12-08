@@ -1,7 +1,7 @@
 // tests/codice_morto_guardie.mjs: guardie sul SORGENTE della pulizia del codice morto (piano audit 2026-12, A1a e A3
 // lato repo, 08-12-2026). Pinna che le tre edge tolte (ai-compila, activity-digest, etl-load) non tornino chiamate da
 // nessuna parte, che gli export morti del web restino fuori, che il modulo ordini fornitore resti quello di sempre senza
-// lo strato AI, e che il file Excel con dati personali non torni nel repo pubblico.
+// lo strato AI, e che nessun foglio Excel torni nel repo pubblico.
 //   node tests/codice_morto_guardie.mjs
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -35,7 +35,7 @@ t('5  corpus-load resta (Dan non ha deciso)', existsSync(ROOT + 'supabase/functi
 
 console.log('\n== Web: export e schermate morte (A1a) ==');
 const API = read('web/src/lib/api.ts');
-for (const f of ['realignShopify', 'syncShopifyStock', 'askData', 'fetchAdsSetInventory', 'fetchExpensesPending', 'fetchActivityDigest']) {
+for (const f of ['realignShopify', 'syncShopifyStock', 'askData', 'fetchAdsSetInventory', 'fetchExpensesPending', 'fetchActivityDigest', 'fetchFotoProdotti']) {
   t(`6  api.ts non esporta ${f}`, !new RegExp(`export (const|async function|function) ${f}\\b`).test(API));
 }
 t('7  leadApi.ts non esporta fetchDossier (16 MB); fetchDossierUno resta', !/export async function fetchDossier\(/.test(read('web/src/lib/leadApi.ts')) && /export async function fetchDossierUno\(/.test(read('web/src/lib/leadApi.ts')));
@@ -47,6 +47,9 @@ t('9  Registra: niente "Nuovo prodotto" (i prodotti nascono dagli ordini fornito
 t('10 Tabelle: niente colonna Netto (net_total sempre NULL)', !/net_total/.test(read('web/src/pages/Tables.tsx')));
 t('11 Salute: etl-load fuori dall\'elenco delle edge', !/etl-load/.test(read('web/src/pages/Salute.tsx')));
 const FEED = read('web/src/components/ActivityFeed.tsx');
+const OCSS = read('web/src/styles/screens/ordini.css');
+t('12b ordini.css: niente regole di Ordine da foglio (.fo-*, .ord-modello)', !/FoglioOrdine|\.fo-|\.ord-modello/.test(OCSS));
+t('12c csClient: activity-digest non e\' piu\' fra le edge col token', !/activity-digest/.test(read('web/src/lib/csClient.ts')));
 t('12 Attivita\' recente: niente riepilogo AI, solo il feed', !/fetchActivityDigest|genSummary|Riepilogo/.test(FEED) && /fetchRecent\(\)/.test(FEED));
 
 console.log('\n== Ordini fornitore: stesso modulo, senza strato AI ==');
@@ -60,10 +63,18 @@ t('15 Ordini: bottone "Nuovo ordine fornitore" presente, "Ordine da foglio" e Fo
 t('16 matApi: callEdge solo verso mat-api, nessun aiCompila', /async function callEdge\(name: 'mat-api',/.test(MAT) && !/aiCompila|ai-compila'|preparaFoto/.test(noTs(MAT)));
 t('17 Materiali: form a mano con file allegati, nessuna chiamata AI', /<FileBox files=\{files\} setFiles=\{setFiles\} \/>/.test(MPAGE) && !/aiCompila|AiBox|settings\.ai/.test(MPAGE) && /Conferma e salva/.test(MPAGE));
 
-console.log('\n== Repo pubblico: niente Excel con dati personali ==');
+console.log('\n== Repo pubblico: niente fogli Excel ==');
 const GI = read('.gitignore').split('\n').map((l) => l.trim());
 t('18 .gitignore contiene *.xlsx e audit/', GI.includes('*.xlsx') && GI.includes('audit/'));
 t('19 nessun .xlsx sotto audit/', !existsSync(ROOT + 'audit') || !walk('audit').some((p) => /\.xlsx$/i.test(p)));
+// testi neutri nel repo pubblico: nessuna riga che leghi il foglio tolto a cosa conteneva (il pattern e' spezzato
+// per non trovare se stesso)
+const NEUTRO = new RegExp('dati ' + 'personali', 'i');
+for (const f of ['.gitignore', 'tests/codice_morto_guardie.mjs', 'docs/TRIGGER_MIGRAZIONE.md']) {
+  const righe = read(f).split('\n').filter((l) => NEUTRO.test(l) && /xlsx|excel|pre-cutover/i.test(l));
+  t(`19b ${f}: nessuna riga sul contenuto del foglio tolto`, righe.length === 0, righe.join(' | '));
+}
+t('19c TRIGGER_MIGRAZIONE non da\' il percorso del foglio tolto', !/audit\/[^`\s]*\.xlsx/.test(read('docs/TRIGGER_MIGRAZIONE.md')));
 
 console.log('\n== Workflow: ogni suite elencata esiste ==');
 const WF = read('.github/workflows/amimi-app-tests.yml');
