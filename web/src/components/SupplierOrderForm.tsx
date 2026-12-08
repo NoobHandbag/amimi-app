@@ -3,11 +3,6 @@ import { fetchSuppliers, fetchFornitoreProdotti, fetchProducts, createOrderMulti
 import type { Supplier, FornProd, Product, TempoLab } from '../lib/api';
 import { toast } from '../lib/toast';
 import Icon from './Icon';
-import { csClient, EMAIL_TEAM_TESTO } from '../lib/csClient';
-import { aiCompila, fetchMatSettings, uploadInbox, v } from '../lib/matApi';
-import type { PropostaOrdine } from '../lib/matApi';
-
-const norm = (s: string | null | undefined) => (s ?? '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim();
 
 const modelTok = (s: string) => s.trim().replace(/\s+/g, '_').replace(/[^A-Za-z0-9_]/g, '');
 const variantTok = (s: string) => s.trim().toUpperCase().replace(/\s+/g, '_').replace(/[^A-Z0-9_]/g, '');
@@ -47,30 +42,6 @@ export default function SupplierOrderForm({ pin, chi, onDone, initialForn, initi
   const [flashCodice, setFlashCodice] = useState('');
   const flashTimer = useRef<number | undefined>(undefined);
   const searchRef = useRef<HTMLInputElement>(null);
-  // Strato AI "Compila" (brief materie prime Fase 2, estensione B): la foto della conferma d'ordine (chat, email) o una
-  // nota dettata diventano righe PROPOSTE nel carrello; la scrittura resta order_multi di write-api, invariata, con il
-  // codice derivato dal server. Serve il login @amimi.it della sezione Materie prime (csClient) e il flag ai_compila_enabled.
-  const [aiOn, setAiOn] = useState(false); const [aiLogged, setAiLogged] = useState(false);
-  const [aiOpen, setAiOpen] = useState(false); const [aiFiles, setAiFiles] = useState<File[]>([]); const [aiTesto, setAiTesto] = useState(''); const [aiBusy, setAiBusy] = useState(false);
-  const [aiNonTrovate, setAiNonTrovate] = useState<{ modello: string; variante: string; quantita: number | null; costo: number | null }[]>([]);
-  const aiFileRef = useRef<HTMLInputElement>(null);
-  // login in linea (test del 23-09): prima il pannello rimandava alla sezione Materie prime e chi ci andava perdeva
-  // l'ordine in corso. Stesso client e stessa sessione di Materie prime e Assistenza (csClient, RLS @amimi.it).
-  const [lgEmail, setLgEmail] = useState(''); const [lgPwd, setLgPwd] = useState(''); const [lgBusy, setLgBusy] = useState(false); const [lgErr, setLgErr] = useState('');
-  async function aiLogin() {
-    setLgBusy(true); setLgErr('');
-    const { error } = await csClient.auth.signInWithPassword({ email: lgEmail.trim(), password: lgPwd });
-    setLgBusy(false);
-    if (error) setLgErr('Accesso non riuscito. Controlla email e password.'); else setLgPwd('');
-  }
-  useEffect(() => {
-    fetchMatSettings().then((s) => setAiOn(s.ai)).catch(() => {});
-    csClient.auth.getSession().then(({ data }) => setAiLogged(!!data.session)).catch(() => {});
-    // il login puo' arrivare DOPO il mount (Ginevra apre Materie prime, entra, torna qui): si ascolta il cambio di sessione
-    const { data: sub } = csClient.auth.onAuthStateChange((_e, s) => setAiLogged(!!s));
-    return () => sub.subscription.unsubscribe();
-  }, []);
-
   useEffect(() => { fetchSuppliers().then(setSups).catch(() => {}); fetchProducts().then(setAll).catch(() => {}); fetchActiveFornitori().then((a) => setActive(new Set(a))).catch(() => {}); fetchModels().then((m) => setModelList(m.map((x) => x.model))).catch(() => {}); }, []);
   // il tempo abituale e' solo un suggerimento: se la vista manca o la lettura fallisce il suggerimento non compare,
   // e l'ordine si scrive come sempre
@@ -182,54 +153,6 @@ export default function SupplierOrderForm({ pin, chi, onDone, initialForn, initi
     setNm(''); setNv(''); setNewOpen(false); setNmFree(false);
   }
 
-  // "Compila da foto o nota": chiede la proposta e la porta nel carrello, riga per riga, SOLO sulle varianti che esistono
-  // gia' a catalogo. Le righe non trovate restano in una lista da cui si apre "+ Borsa nuova" con un tocco esplicito:
-  // uno stub prodotto non nasce mai da solo (Regola 4: i codici provvisori li decide Ginevra, non l'AI).
-  async function aiCompilaOrdine() {
-    if (!aiFiles.length && !aiTesto.trim()) return toast('Aggiungi una foto o una nota', 'err');
-    setAiBusy(true);
-    try {
-      const paths = await Promise.all(aiFiles.map((f) => uploadInbox(f, chi)));
-      const modelli = [...new Set(all.map((p) => p.item).filter((x): x is string => !!x))];
-      const varianti = [...new Set(all.map((p) => p.variant).filter((x): x is string => !!x))];
-      const fornitori = [...new Set([...active, ...sups.map((s) => s.name)])];
-      const r = await aiCompila<PropostaOrdine>(chi, 'ordine_prodotti', paths, aiTesto, { fornitori, modelli, varianti });
-      const p = r.proposta;
-      if (p.avviso) toast(p.avviso, 'err');
-      const fornProp = p.fornitore?.match_esistente || v(p.fornitore);
-      if (!forn && fornProp) setForn(fornProp);
-      if (!forn && !fornProp) toast('Fornitore non riconosciuto: sceglilo qui sotto, le righe proposte restano nel carrello', 'err');
-      const d = v(p.data_ordine); if (d && /^\d{4}-\d{2}-\d{2}$/.test(d)) setDataOrd(d);
-      const nonTrovate: typeof aiNonTrovate = [];
-      // righe proposte raccolte per codice (due righe dello stesso codice = pezzi sommati), poi UN solo setLines
-      const proposte = new Map<string, { hit: Product; qty: number | null; costo: number | null }>();
-      for (const r0 of p.righe ?? []) {
-        const modello = norm(r0.modello?.match_esistente || v(r0.modello)), variante = norm(v(r0.variante));
-        if (!modello) continue;
-        const hit = all.find((x) => norm(x.item) === modello && (variante ? norm(x.variant) === variante : !x.variant));
-        const qty = v(r0.quantita), costo = v(r0.costo_unitario);
-        if (!hit) { nonTrovate.push({ modello: v(r0.modello) ?? modello, variante: v(r0.variante) ?? '', quantita: qty, costo }); continue; }
-        const prev = proposte.get(hit.codice);
-        proposte.set(hit.codice, { hit, qty: prev ? (prev.qty ?? 0) + (qty ?? 0) || null : qty, costo: prev?.costo ?? costo });
-      }
-      let aggiunte = 0, giaPresenti = 0;
-      setLines((prev) => {
-        const out = [...prev];
-        for (const [codice, pr] of proposte) {
-          if (out.some((l) => l.codice === codice)) { giaPresenti++; continue; }
-          out.push({ codice, item: pr.hit.item, variant: pr.hit.variant, qty: pr.qty != null ? String(pr.qty) : '', costo: pr.costo != null ? String(pr.costo) : '', nuovo: false, wip: pr.qty == null });
-          aggiunte++;
-        }
-        return out;
-      });
-      setAiNonTrovate(nonTrovate);
-      toast(`Proposta: ${proposte.size} righe riconosciute${nonTrovate.length ? `, ${nonTrovate.length} da confermare come nuove` : ''}. Controlla pezzi e costi.`, proposte.size ? 'ok' : 'err');
-      void aggiunte; void giaPresenti;
-      setAiFiles([]);
-    } catch (e) { toast((e as Error).message, 'err'); }
-    finally { setAiBusy(false); }
-  }
-
   async function submit() {
     if (!forn) return toast('Scegli il fornitore', 'err');
     if (!lines.length) return toast('Aggiungi almeno una borsa', 'err');
@@ -253,46 +176,6 @@ export default function SupplierOrderForm({ pin, chi, onDone, initialForn, initi
   }
 
   // STEP 1 — fornitore: ricerca in alto + attivi come chip compatte (decisione owner 4).
-  // Pannello "Compila da foto o nota", lo stesso ai due passi: al primo l'AI propone anche il fornitore dalla foto
-  // (il gesto naturale e' "foto prima di tutto"), al secondo aggiunge righe al carrello del fornitore scelto.
-  const aiPanel = aiOn ? (
-    <div style={{ marginBottom: 10 }}>
-      {!aiOpen
-        ? <button className="addnew" type="button" onClick={() => setAiOpen(true)}><Icon name="sparkles" size={14} /> Compila da foto o nota (AI)</button>
-        : !aiLogged
-          ? (
-            <div className="mat-aibox">
-              <div className="muted" style={{ fontSize: 12, marginBottom: 6 }}>Per la compilazione AI serve il login del team, {EMAIL_TEAM_TESTO} (una volta per dispositivo). L'ordine in corso resta qui.</div>
-              <input className="txt" type="email" autoCapitalize="none" autoCorrect="off" value={lgEmail} onChange={(e) => setLgEmail(e.target.value)} placeholder="Email del team" style={{ width: '100%', marginBottom: 6 }} />
-              <input className="txt" type="password" value={lgPwd} onChange={(e) => setLgPwd(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') aiLogin(); }} placeholder="Password" style={{ width: '100%', marginBottom: 6 }} />
-              {lgErr && <div className="err" style={{ marginBottom: 6 }}>{lgErr}</div>}
-              <div style={{ display: 'flex', gap: 6 }}>
-                <button type="button" className="ds-btn secondary full" disabled={lgBusy || !lgEmail.trim() || !lgPwd} onClick={aiLogin}>{lgBusy ? 'Accesso…' : 'Entra'}</button>
-                <button type="button" className="chip" onClick={() => setAiOpen(false)}>chiudi</button>
-              </div>
-            </div>)
-          : (
-            <div className="mat-aibox">
-              <input ref={aiFileRef} type="file" accept="image/*,application/pdf" multiple style={{ display: 'none' }}
-                onChange={(e) => { setAiFiles((p) => [...p, ...[...(e.target.files ?? [])]].slice(0, 4)); e.target.value = ''; }} />
-              <div className="mat-files">
-                {aiFiles.map((f, i) => <span key={i} className="chip" onClick={() => setAiFiles((p) => p.filter((_, j) => j !== i))}>{f.name.slice(0, 22)} ✕</span>)}
-                <button type="button" className="chip" onClick={() => aiFileRef.current?.click()} disabled={aiFiles.length >= 4}><Icon name="plus" size={14} /> foto conferma d'ordine</button>
-              </div>
-              <textarea className="txt" rows={2} value={aiTesto} onChange={(e) => setAiTesto(e.target.value)} placeholder={`Nota: es. "a ${forn || 'Francesco'} dieci Lea leopardo savana e cinque Agata nera"`} style={{ width: '100%', marginTop: 8 }} />
-              <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
-                <button type="button" className="ds-btn secondary full" disabled={aiBusy} onClick={aiCompilaOrdine}>{aiBusy ? 'Compilo…' : forn ? 'Proponi le righe' : 'Proponi fornitore e righe'}</button>
-                <button type="button" className="chip" onClick={() => { setAiOpen(false); setAiNonTrovate([]); }}>chiudi</button>
-              </div>
-              {aiNonTrovate.length > 0 && (
-                <div style={{ marginTop: 8, fontSize: 12 }}>
-                  <div className="muted">Non a catalogo (tocca per aprirle come borsa nuova, il codice resta provvisorio):</div>
-                  {aiNonTrovate.map((r, i) => <button key={i} type="button" className="linkbtn" style={{ display: 'block', padding: '4px 0', fontWeight: 700 }} onClick={() => { setNewOpen(true); setNmFree(true); setNm(r.modello); setNv(r.variante); }}><Icon name="plus" size={14} /> {r.modello} {r.variante}{r.quantita != null ? ` · ${r.quantita} pz` : ''}</button>)}
-                </div>)}
-            </div>)}
-    </div>
-  ) : null;
-
   // Fonte attivi invariata: set `active` da supplier_orders, NON intersecato con `suppliers`
   // (un fornitore ordinato ma assente dal catalogo suppliers sparirebbe). I vecchi si vedono
   // cercando o dietro il toggle. Testo senza match esatto -> "Crea fornitore {testo}".
@@ -304,7 +187,6 @@ export default function SupplierOrderForm({ pin, chi, onDone, initialForn, initi
     const exact = [...active, ...vecchiTutti].some((n) => n.toLowerCase() === fs);
     return (
       <div className="form">
-        {aiPanel}
         <label className="fl">Fornitore</label>
         <div className="ds-search">
           <Icon name="search" size={19} />
@@ -390,7 +272,6 @@ export default function SupplierOrderForm({ pin, chi, onDone, initialForn, initi
         </div>
       )}
 
-      {aiPanel}
       {/* search-first (decisione owner 1): si aggiunge SOLO dalla ricerca; barra vuota = nessuna lista */}
       <div className="ds-search" style={{ marginBottom: 8 }}>
         <Icon name="search" size={19} />

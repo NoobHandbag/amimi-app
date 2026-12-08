@@ -6,7 +6,7 @@ import { supabase } from './supabase';
 // Unica lettura col client anon: i flag del modulo (vista v_mat_settings), per nascondere tile e bottoni a modulo spento.
 // Scritture (Fase 2): SOLO la edge mat-api, con l'access token dell'utente (getUser lato server, email @amimi.it,
 // service_role dentro la edge, audit in mat_events). Il client non scrive mai direttamente sulle tabelle.
-// Strato AI (Fase 2): la edge ai-compila PROPONE i campi da foto e nota; qui si porta la proposta nel form, l'umano conferma.
+// Lo strato AI (edge ai-compila) e' stato tolto l'08-12-2026: zero usi dal 23-09 (ai_compila_log vuota).
 
 export const CATEGORIE = ['Tessuto', 'Tessuto velluto', 'Animalier', 'Cocco', 'Vitello stampato', 'Pelle vitello', 'Vernice', 'Crosta/Velour', 'Nappa', 'Nastri', 'Accessori metallici'] as const;
 export type Categoria = typeof CATEGORIE[number];
@@ -52,16 +52,16 @@ export type MatAsset = {
   fonte: string | null; created_at: string; fornitore: string; item_materiale: string | null; item_colore: string | null; ordine_documento: string | null;
 };
 
-export type MatSettings = { enabled: boolean; write: boolean; ai: boolean };
+export type MatSettings = { enabled: boolean; write: boolean };
 const truthy = (v: unknown) => { const s = String(v ?? '').trim().toLowerCase(); return s === 'true' || s === '1' || s === 'on' || s === 'yes'; };
 
 /** Flag del modulo, letti col client anon (v_mat_settings espone solo queste chiavi). Errore o assenza = spento. */
 export async function fetchMatSettings(): Promise<MatSettings> {
-  const off = { enabled: false, write: false, ai: false };
+  const off = { enabled: false, write: false };
   const { data, error } = await supabase.from('v_mat_settings').select('key,value');
   if (error) return off;
   const m = new Map(((data ?? []) as { key: string; value: string }[]).map((r) => [r.key, r.value]));
-  return { enabled: truthy(m.get('mat_enabled')), write: truthy(m.get('mat_write_enabled')), ai: truthy(m.get('ai_compila_enabled')) };
+  return { enabled: truthy(m.get('mat_enabled')), write: truthy(m.get('mat_write_enabled')) };
 }
 export async function fetchMatEnabled(): Promise<boolean> { return (await fetchMatSettings()).enabled; }
 
@@ -103,7 +103,7 @@ export async function signedUrls(paths: (string | null | undefined)[]): Promise<
   return out;
 }
 
-// ---------------------------------------------------------------- scritture (edge mat-api) e strato AI (edge ai-compila)
+// ---------------------------------------------------------------- scritture (edge mat-api)
 const FN = import.meta.env.VITE_SUPABASE_URL as string;
 async function userToken(): Promise<string> {
   const { data } = await csClient.auth.getSession();
@@ -111,11 +111,11 @@ async function userToken(): Promise<string> {
   if (!token) throw new Error('Sessione scaduta: rientra.');
   return token;
 }
-async function callEdge(name: 'mat-api' | 'ai-compila', body: Record<string, unknown>): Promise<Record<string, unknown>> {
+async function callEdge(name: 'mat-api', body: Record<string, unknown>): Promise<Record<string, unknown>> {
   const token = await userToken();
   const r = await fetch(`${FN}/functions/v1/${name}`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token }, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({})) as Record<string, unknown>;
-  if (j.state === 'off') throw new Error(name === 'mat-api' ? 'Scritture spente (flag mat_write_enabled).' : 'Compilazione AI spenta (flag ai_compila_enabled).');
+  if (j.state === 'off') throw new Error('Scritture spente (flag mat_write_enabled).');
   if (!r.ok || j.ok === false || j.error) throw new Error(String(j.error || j.detail || ('Errore ' + r.status)));
   return j;
 }
@@ -138,59 +138,6 @@ export async function uploadInbox(file: File, chi: string): Promise<string> {
   if (error) throw new Error('Upload fallito: ' + error.message);
   return path;
 }
-
-export type AiCampo<T = string> = { valore: T | null; confidenza: number; fonte: string; match_esistente?: string | null };
-export type PropostaMateriale = {
-  avviso: string | null; fornitore: AiCampo; categoria: AiCampo; materiale: AiCampo; articolo_fornitore: AiCampo; colori: AiCampo[];
-  unita: AiCampo; prezzo: AiCampo<number> & { testo: string | null }; tipo: AiCampo; quantita: AiCampo<number>; disponibilita: AiCampo;
-  min_ordine: AiCampo; lead_time: AiCampo; condizioni_pagamento: AiCampo; data: AiCampo; documento_fonte: AiCampo; importo_totale: AiCampo<number>; note: AiCampo;
-};
-export type PropostaFornitore = {
-  avviso: string | null; nome: AiCampo; ragione_sociale: AiCampo; categoria_principale: AiCampo; email: AiCampo; telefono: AiCampo; referente: AiCampo;
-  indirizzo: AiCampo; piva_vat: AiCampo; deposito_luogo: AiCampo; condizioni_pagamento: AiCampo; note: AiCampo;
-};
-export type PropostaOrdine = {
-  avviso: string | null; fornitore: AiCampo; data_ordine: AiCampo;
-  righe: { modello: AiCampo; variante: AiCampo; quantita: AiCampo<number>; costo_unitario: AiCampo<number> }[]; note: AiCampo;
-};
-// Foglio d'ordine scritto a mano (target foglio_ordine): una riga per riga della tabella, la variante NON e' scritta
-// (e' il campione spillato) e arriva come candidati; box = rettangolo della riga sulla foto, scala 0-1000.
-export type RigaFoglio = {
-  foglio: number; posizione: number; modello: AiCampo; campione: { descrizione: string; scritto: string | null }; candidati: string[];
-  quantita: AiCampo<number>; tutta: boolean; stima_pezzi: number | null; quantita_scritta: string; interno: AiCampo; note: string | null;
-  box: number[] | null;
-};
-export type PropostaFoglio = { avviso: string | null; fornitore: AiCampo; data_ordine: AiCampo; righe: RigaFoglio[]; note: AiCampo };
-export type AiRisposta<T> = { ok: true; log_id: string; modello: string; proposta: T };
-
-/** Foto di un foglio pronta per la lettura: lato lungo al massimo 2000 px, JPEG (il golden del 04-10 e' su foto di
- *  1125x2000; la foto intera del telefono rallenta l'upload e puo' superare i 4 MB della edge). Se il browser non sa
- *  decodificarla (HEIC fuori da Safari) resta l'originale. w/h servono a ritagliare le righe a video (0 = ignote). */
-export async function preparaFoto(file: File, lato = 2000): Promise<{ file: File; w: number; h: number }> {
-  try {
-    // un browser che non accetta le opzioni non deve far saltare la riduzione: senza, la foto intera supera i 4 MB
-    const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }).catch(() => createImageBitmap(file));
-    const k = Math.min(1, lato / Math.max(bmp.width, bmp.height));
-    const w = Math.round(bmp.width * k), h = Math.round(bmp.height * k);
-    const c = document.createElement('canvas'); c.width = w; c.height = h;
-    c.getContext('2d')!.drawImage(bmp, 0, 0, w, h); bmp.close();
-    const blob = await new Promise<Blob | null>((res) => c.toBlob(res, 'image/jpeg', 0.85));
-    if (!blob) throw new Error('toBlob');
-    return { file: new File([blob], file.name.replace(/\.[^.]+$/, '') + '.jpg', { type: 'image/jpeg' }), w, h };
-  } catch {
-    const url = URL.createObjectURL(file);
-    try { const im = new Image(); im.src = url; await im.decode(); return { file, w: im.naturalWidth, h: im.naturalHeight }; }
-    catch { return { file, w: 0, h: 0 }; }
-    finally { URL.revokeObjectURL(url); }
-  }
-}
-
-export async function aiCompila<T>(chi: string, target: 'materiale' | 'fornitore' | 'ordine_prodotti' | 'foglio_ordine', immagini: string[], testo: string, contesto: Record<string, string[]>): Promise<AiRisposta<T>> {
-  const j = await callEdge('ai-compila', { chi: chiOFerma(chi), target, immagini, testo, contesto });
-  return j as unknown as AiRisposta<T>;
-}
-export const v = <T,>(c: AiCampo<T> | undefined | null): T | null => (c && c.valore != null ? c.valore : null);
-export const bassa = (c: AiCampo<unknown> | undefined | null) => !!c && c.valore != null && Number(c.confidenza) < 0.7;
 
 // ---- helper di presentazione ----
 const nf = (n: number) => n.toLocaleString('it-IT', { minimumFractionDigits: n < 1 ? 3 : 2, maximumFractionDigits: n < 1 ? 3 : 2 });

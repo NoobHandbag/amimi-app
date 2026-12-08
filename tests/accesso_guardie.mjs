@@ -20,7 +20,7 @@ for (const f of FN) {
 }
 
 console.log('\n== edge chiamate dalla PWA: login del team accanto al PIN ==');
-const PWA_EDGE = ['write-api', 'shopify-sync', 'shopify-stock', 'ads-sync', 'ask-data', 'assistant', 'activity-digest', 'cs-sync'];
+const PWA_EDGE = ['write-api', 'shopify-sync', 'shopify-stock', 'ads-sync', 'ask-data', 'assistant', 'cs-sync'];
 const ACC = read('supabase/functions/_shared/accesso.ts');
 t('2  accesso.ts: getUser sul token, chiave pubblica rifiutata, dominio del team', /auth\.getUser\(token\)/.test(ACC) && /token\.startsWith\('sb_'\)/.test(ACC) && /EMAIL_TEAM\.test\(email\)/.test(ACC));
 const CSAPI = read('supabase/functions/cs-api/index.ts');
