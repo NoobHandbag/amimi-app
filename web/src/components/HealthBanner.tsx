@@ -25,9 +25,7 @@ export default function HealthBanner() {
       const logs = (hl.data ?? []) as (Chk & { day: string })[];
       const lastDay = logs.length ? logs[0].day : null;
       const ceErr = logs.filter((r) => r.day === lastDay && r.severity === 'error');
-      // v_health.ce_drift_live e ce-guard.ce_drift_mesi_chiusi coprono lo stesso fatto: tieni solo uno.
-      const filteredCe = ceErr.filter((r) => !(r.k === 'ce_drift_mesi_chiusi' && bad.some((b) => b.k === 'ce_drift_live')));
-      setItems([...bad, ...filteredCe]);
+      setItems([...bad, ...ceErr]);
     })();
   }, []);
 

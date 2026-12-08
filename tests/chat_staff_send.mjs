@@ -588,7 +588,8 @@ t('G7 chat-staff: nessun PIN, nessuna chiave di servizio accettata come utente',
 t('G8 chat-send legge la chiave Gmail chiave per chiave (mai app_flags largo)', /\.eq\('key', 'cs_gmail_sa_key'\)/.test(SEND) && !/from\('app_flags'\)\.select\('[^']*'\)(?!\.eq\('key')/.test(SEND));
 t('G9 chat-send: destinatario solo da chat_sessioni (nessun to/email nel corpo della richiesta)', !/d\.(to|email|destinatario)\b/.test(blocco(SEND, 'chat-send')));
 t('G10 chat-send: prenotazione condizionata a email_stato null PRIMA della chiamata a Gmail', (() => { const b = blocco(SEND, 'chat-send'); return b.indexOf('amb.db.prenota(') > 0 && b.indexOf('amb.db.prenota(') < b.indexOf('g.invia('); })());
-t('G11 la suite e\' nella Action', /tests\/chat_staff_send\.mjs/.test(WF));
+// dal 08-12 la Action lancia tests/run.mjs (ogni tests/*.mjs tranne gli ESCLUSI), non un elenco col nome della suite
+t('G11 la suite e\' nella Action', /tests\/chat_staff_send\.mjs/.test(WF) || (/run: node tests\/run\.mjs/.test(WF) && !read('tests/run.mjs').includes("'chat_staff_send.mjs'")));
 // migr 0187
 const M = M0187.replace(/--.*$/gm, '');
 t('G12 0187: chat_conservazione invoker con search_path, execute revocato', /create or replace function public\.chat_conservazione\(\)[\s\S]*?set search_path to 'public'/.test(M) && !/security definer/i.test(M)

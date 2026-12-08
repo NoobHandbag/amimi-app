@@ -140,7 +140,7 @@ t('8b 0203: nessun trigger, funzione, cron, pg_net, drop o refresh_health_log', 
     && pre3.includes("has_table_privilege(r, 'public.stock_fermo_esclusi', 'select')") && pre3.includes("array['anon', 'authenticated', 'ask_ro']")
     && pre3.includes("has_table_privilege('service_role', 'public.v_stock_fermo', 'select')")
     && pre3.includes("descrizione like '%almeno 3 giorni%'") && pre3.includes('nel registro restano righe stock_fermo di codici fuori elenco'));
-  t('10 la prova viva della 0181 conta 15 righe', /if v_n <> 15 then raise exception 'KO V: v_health ha % righe'/.test(RLS181));
+  t('10 la prova viva della 0181 conta 12 righe (15 dalla 0190, 12 dalla 0233)', /if v_n <> 12 then raise exception 'KO V: v_health ha % righe'/.test(RLS181));
 }
 
 console.log('\n== D: l\'app ==');

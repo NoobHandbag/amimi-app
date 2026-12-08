@@ -566,7 +566,7 @@ export type HealthRow = { k: string; label: string; n: number; severity: string;
 // ordine" con le righe rosse di ieri sparite. Ora vale, chiave per chiave, la riga piu' recente fra gli ultimi due
 // giorni (piu' il giorno dell'ultimo giro di ce-guard, se e' piu' vecchio): il verdetto di ieri resta finche' quello
 // di oggi non e' scritto. `day` e' l'ultimo giorno in cui ce-guard ha girato davvero, riconosciuto dalla chiave che
-// scrive solo lui (`ce_guard_letture`; il prefisso ce_ non basta: `ce_drift_live` la scrive anche v_health). `fermo`
+// scrive solo lui (`ce_guard_letture`; fino alla migr 0233 `ce_drift_live` la scriveva anche v_health). `fermo`
 // dice che ce-guard non gira: l'ultimo giro (`ora`, il created_at che ce-guard riscrive a ogni giro dalla v15) e' piu'
 // vecchio di 150 minuti, cioe' due giri saltati. Senza ora leggibile vale la regola a giorni di prima (nessun giro oggi
 // dopo le 01:30 UTC, o l'ultimo piu' vecchio di ieri).
@@ -575,6 +575,9 @@ export type HealthLatest = { day: string | null; ora?: string | null; rows: Heal
 export const MINUTI_FERMO = 150;
 type HealthRiga = HealthRow & { day: string; created_at?: string | null };
 export const CHIAVE_CE_GUARD = 'ce_guard_letture';
+// Ordine di gravita' unico per Salute, Premia e Comportamento: 'bad' (v_health) e 'error' (edge e funzioni SQL) sono lo
+// stesso rosso, poi warn, poi tutto il resto (ok, info).
+export const sevRank = (s: string) => (s === 'bad' || s === 'error' ? 0 : s === 'warn' ? 1 : 2);
 export const giornoUtc = (ms: number, giorniPrima = 0) => new Date(ms - giorniPrima * 86400000).toISOString().slice(0, 10);
 export const giornoPrima = (day: string) => giornoUtc(Date.parse(day + 'T00:00:00Z'), 1);
 /** ce-guard e' fermo? Tre regole, basta una:
@@ -617,9 +620,8 @@ export function componiHealth(giornoCheck: string | null, righe: HealthRiga[], a
   if (!giornoCheck) return { day: null, rows: [], fermo: false };
   const perChiave = new Map<string, HealthRiga>();
   for (const r of [...righe].sort((a, b) => a.day.localeCompare(b.day))) perChiave.set(r.k, r);
-  const rank = (s: string) => (s === 'bad' || s === 'error' ? 0 : s === 'warn' ? 1 : 2);
   const rows = [...perChiave.values()].map(({ k, label, n, severity, day }) => ({ k, label, n, severity, day }))
-    .sort((a, b) => rank(a.severity) - rank(b.severity) || a.k.localeCompare(b.k));
+    .sort((a, b) => sevRank(a.severity) - sevRank(b.severity) || a.k.localeCompare(b.k));
   // orologio del server: l'ultima scrittura di chiunque in health_log
   const tempi = righe.map((r) => (r.created_at ? Date.parse(r.created_at) : NaN)).filter((t) => Number.isFinite(t));
   const orologioMs = tempi.length ? Math.max(...tempi) : null;
