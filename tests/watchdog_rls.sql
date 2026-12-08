@@ -48,11 +48,12 @@ begin
 
   -- V
   select count(*) into v_n from v_health;
-  -- 15 dalla migr 0190 (09-11): stock_fermo in coda; le 14 della 0181 restano quelle controllate qui sotto
-  if v_n <> 15 then raise exception 'KO V: v_health ha % righe', v_n; end if;
+  -- 15 dalla migr 0190 (09-11, stock_fermo in coda), 12 dalla 0233 (08-12: via dup_codice, ce_drift_live e lost_sales,
+  -- doppioni); le 9 righe di prima della 0181 che restano sono controllate qui sotto
+  if v_n <> 12 then raise exception 'KO V: v_health ha % righe', v_n; end if;
   if (select count(*) from v_health where k in ('img_missing', 'stock_neg', 'cogs_missing', 'price_missing', 'orders_orphan', 'todo_products',
-        'lost_sales', 'shopify_orphan', 'qromo_orphan', 'dup_codice', 'period_mismatch', 'ce_drift_live')) <> 12 then
-    raise exception 'KO V: una delle 12 righe di prima manca';
+        'shopify_orphan', 'qromo_orphan', 'period_mismatch')) <> 9 then
+    raise exception 'KO V: una delle 9 righe di prima manca';
   end if;
   select n, severity into v_storage, v_sev from v_health where k = 'storage_mb';
   if v_storage is null or v_storage <= 0 or v_sev is distinct from (case when v_storage >= 50000 then 'warn' else 'ok' end) then

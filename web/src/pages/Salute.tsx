@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import {
-  fetchMovimenti14gg, fetchOpsFlags, fetchHealthLatest, contaHealth, statoHealth, quandoCheck, fetchOpsExtra,
+  fetchMovimenti14gg, fetchOpsFlags, fetchHealthLatest, contaHealth, sevRank, statoHealth, quandoCheck, fetchOpsExtra,
   fetchDigestPersone, fetchDigestVersioni, fetchDigestOrdini, fetchDigestPulizia, fetchDigestSpese, fetchDigestLogAttori,
   fetchExpensesReview, fetchFreschezza, fetchSpedizioniEccezioni, fetchEvasione, fetchSpediti14,
 } from '../lib/api';
@@ -27,7 +27,6 @@ const fmtDay = (d: string | null) => (d ? new Date(d + 'T00:00:00').toLocaleDate
 const trunc = (s: string | null, n: number) => (!s ? '—' : s.length > n ? s.slice(0, n) + '…' : s);
 const SEV_COLOR: Record<string, string> = { bad: 'var(--negative)', error: 'var(--negative)', warn: 'var(--warning)', ok: 'var(--positive)' };
 const sevColor = (s: string) => SEV_COLOR[s] ?? 'var(--ink-muted)';
-const sevRank = (s: string) => (s === 'bad' || s === 'error' ? 0 : s === 'warn' ? 1 : 2);
 // pallino della gravita' davanti a una riga (salute.css, ::before): il colore passa come variabile
 const sevDot = (s: string) => ({ '--sev': sevColor(s) }) as CSSProperties;
 

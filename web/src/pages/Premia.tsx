@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { csClient, EMAIL_TEAM_TESTO } from '../lib/csClient';
 import { fetchPremiaDashboard } from '../lib/premiaApi';
+import { sevRank } from '../lib/api';
 import type { PremiaDash, HealthItem, KpiDay } from '../lib/premiaApi';
 import PremiaUgc from './PremiaUgc';
 import AppBar from '../components/AppBar';
@@ -19,7 +20,6 @@ const pct = (a: number, b: number) => (b ? Math.round((a / b) * 100) + '%' : 'â€
 const fmtDay = (d: string | null) => (d ? new Date(d + 'T00:00:00').toLocaleDateString('it-IT', { day: '2-digit', month: 'short' }) : 'â€”');
 // esito di una voce di salute: classe del pallino della riga e della pillola del titolo (premia.css)
 const SEV_CLS: Record<string, string> = { error: 'neg', bad: 'neg', warn: 'warn', ok: 'pos' };
-const sevRank = (s: string) => (s === 'bad' || s === 'error' ? 0 : s === 'warn' ? 1 : 2);
 
 // Cosa fare quando una voce non e' verde (sezioni di amimi-app/docs/LOYALTY_RUNBOOK.md)
 const HINT: Record<string, string> = {
