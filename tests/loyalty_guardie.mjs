@@ -1,4 +1,4 @@
-// tests/loyalty_guardie.mjs — guardie sul SORGENTE del modulo Premia (loyalty-proxy v14, loyalty-orders v3, migr 0136-0150,
+// tests/loyalty_guardie.mjs: guardie sul SORGENTE del modulo Premia (loyalty-proxy v14, loyalty-orders v4, migr 0136-0150,
 // pagina Area Membri, config.toml). Quest audit Area Membri, Fase 6 (2026-09-21); pagina a soli punti del 2026-10-11.
 //   node tests/loyalty_guardie.mjs
 //
@@ -40,7 +40,7 @@ t('10 loyalty-orders: il PIN viene prima di ogni chiamata Shopify', O.indexOf("'
 
 console.log('\n== L1/L2/L7/L8: watermark, lotti, parziali, finestra ==');
 t('11 loyalty-orders: date per epoch (Date.parse), mai confronto di stringhe col floor', /Date\.parse\(o\.createdAt\)/.test(O) && !/String\(o\.created_at\) >= floor/.test(O));
-t('12 loyalty-orders: giro a lotti (slice MAX_CREDIT_RUN), niente rifiuto in blocco', /cands\.slice\(0, MAX_CREDIT_RUN\)/.test(O) && !/niente accredito/.test(O));
+t('12 loyalty-orders: giro a lotti (lottoAccrediti con tetto MAX_CREDIT_RUN dopo i gia\' accreditati, v4), niente rifiuto in blocco', /lottoAccrediti\(cands, gSet, MAX_CREDIT_RUN\)/.test(O) && !/niente accredito/.test(O));
 t('13 loyalty-orders: partially_refunded accreditabili (poi stornati in proporzione)', /o\.status === 'PARTIALLY_REFUNDED'/.test(O));
 t('14 loyalty-orders: finestra allargata all\'ultimo giro (loyalty_orders_last_run)', /loyalty_orders_last_run/.test(O) && /lastRunMs - 3600000/.test(O));
 t('15 loyalty-orders: il cursore avanza solo a giro pulito', /if \(!errors\.length\) \{\s*\n\s*const \{ error: curErr \}/.test(O));
