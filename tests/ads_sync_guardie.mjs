@@ -7,7 +7,7 @@
 // runtime (compare solo quando Meta o PostgREST rispondono male): si legge il sorgente e si verifica che i fix ci
 // siano ancora; dove la logica e' pura la si replica qui e la si prova (blocco PURE), controllando che il sorgente
 // contenga la stessa identica riga.
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
@@ -270,6 +270,30 @@ console.log('\n== v1.6 (07-12, migr 0223): acquisti da click, mese contro mese p
   t('48 ROAS solo click e quota di visti n.d. se una riga non ha la parte da click (mai uno zero)',
     /const s = p\.spesa, clickOk = p\.meta\.righe_senza_click === 0;/.test(ADSP) && /roasClick: clickOk && s > 0 \? p\.meta\.valore_click \/ s : null,/.test(ADSP)
     && /visti: clickOk && p\.meta\.acquisti > 0 \?/.test(ADSP));
+}
+
+console.log('\n== v1.7 (08-12, audit B19): Graph v25.0 in ogni edge e tetto di tempo su ogni fetch verso Meta ==');
+{
+  // v21.0 esce il 21-01-2027; Meta la serviva gia' come v25.0. Una sola versione per tutte le edge che chiamano Graph.
+  const dir = ROOT + 'supabase/functions/';
+  const versioni = new Set();
+  for (const d of readdirSync(dir, { withFileTypes: true })) {
+    if (!d.isDirectory()) continue;
+    let s = '';
+    try { s = read('supabase/functions/' + d.name + '/index.ts'); } catch { continue; }
+    for (const m of s.matchAll(/graph\.facebook\.com\/(v\d+\.\d+)/g)) versioni.add(d.name + ':' + m[1]);
+  }
+  const lista = [...versioni].sort();
+  t('49 Graph v25.0 in ads-sync e beh-sync, nessun\'altra versione nelle edge', lista.length === 2
+    && lista.includes('ads-sync:v25.0') && lista.includes('beh-sync:v25.0'), lista.join(', '));
+  const conTetto = (s) => s.match(/await fetch\(url, \{[^\n]*signal: AbortSignal\.timeout\(META_FETCH_MS\) \}\)/g) ?? [];
+  const fetchMeta = SRC.match(/await fetch\(/g) ?? [];
+  t('50 ogni fetch di ads-sync (metaGetAll_ e metaGetOne_) ha AbortSignal.timeout(META_FETCH_MS)', fetchMeta.length === 2 && conTetto(SRC).length === 2,
+    `fetch ${fetchMeta.length}, con tetto ${conTetto(SRC).length}`);
+  t('50b tetto di 30 s, come FETCH_MS di beh-sync', /^const META_FETCH_MS = 30000;$/m.test(SRC)
+    && /^const FETCH_MS = 30000;$/m.test(read('supabase/functions/beh-sync/index.ts')));
+  t('50c autoprova: togliere il signal da un fetch fa diventare rossa la guardia 50',
+    conTetto(SRC.replace(', signal: AbortSignal.timeout(META_FETCH_MS) })', ' })')).length === 1);
 }
 
 console.log(`\n${ok} ok, ${ko} KO`);
