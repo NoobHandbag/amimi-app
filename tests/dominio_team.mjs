@@ -19,7 +19,7 @@ const M = read('supabase/migrations/0161_dominio_team.sql');
 const Mc = noSql(M);
 const M147 = read('supabase/migrations/0147_loyalty_dashboard_gate2.sql');
 const CLIENT = read('web/src/lib/csClient.ts');
-const EDGE = ['ai-compila', 'cs-api', 'cs-assist', 'cs-send', 'lead-outreach', 'mat-api', 'push-api'];
+const EDGE = ['cs-api', 'cs-assist', 'cs-send', 'lead-outreach', 'mat-api', 'push-api'];
 
 console.log('\n== Una lista sola ==');
 const sqlM = Mc.match(/lower\(p_email\) ~ '@\(([^)]+)\)\$'/);
@@ -95,7 +95,7 @@ t('20 la 0161 si ferma da sola se resta una policy col dominio o se le policy no
   /ilike '%amimi\.it%'\) then\n\s+raise exception '0161: resta una policy/.test(Mc) && /if n <> 27 then raise exception/.test(Mc) && /has_function_privilege\('anon', 'public\.email_del_team\(text\)', 'execute'\)/.test(Mc));
 
 console.log('\n== Web ==');
-const WEBF = ['pages/Assistenza.tsx', 'pages/Materiali.tsx', 'pages/Negozi.tsx', 'pages/Premia.tsx', 'pages/PremiaUgc.tsx', 'components/FoglioOrdine.tsx', 'components/SupplierOrderForm.tsx', 'lib/premiaApi.ts',
+const WEBF = ['pages/Assistenza.tsx', 'pages/Materiali.tsx', 'pages/Negozi.tsx', 'pages/Premia.tsx', 'pages/PremiaUgc.tsx', 'components/SupplierOrderForm.tsx', 'lib/premiaApi.ts',
   'pages/Comportamento.tsx', 'lib/behApi.ts', 'pages/Ads.tsx', 'lib/adsMeseApi.ts'];
 const W = Object.fromEntries(WEBF.map((f) => [f, read('web/src/' + f).replace(/^\s*\/\/[^\n]*$/gm, '')]));
 const oauth = ['pages/Assistenza.tsx', 'pages/Materiali.tsx', 'pages/Negozi.tsx', 'pages/Premia.tsx', 'pages/Comportamento.tsx', 'pages/Ads.tsx'];
@@ -114,7 +114,7 @@ t('25 lead-outreach: invio e risposta a un indirizzo del team bloccati (dentro i
   (LEAD.match(/else if \(EMAIL_TEAM\.test\(to\)\) b\.push\(/g) ?? []).length === 1 && (LEAD.match(/else if \(tos\.some\(\(x\) => EMAIL_TEAM\.test\(x\)\)\) b\.push\(/g) ?? []).length === 1 && !/to\.endsWith\('@amimi\.it'\)/.test(LEAD)
   && LEAD.indexOf('const EMAIL_TEAM') > LEAD.indexOf('// ==== PURE:lead-guard BEGIN ====') && LEAD.indexOf('const EMAIL_TEAM') < LEAD.indexOf('// ==== PURE:lead-guard END ===='));
 t('26 web: indirizzoInterno dalla lista del team', /import \{ csClient, DOMINI_TEAM \} from '\.\/csClient';/.test(LEADAPI) && /export const indirizzoInterno = \(to: string\): boolean => to\.split\(\/\[,;\\s\]\+\/\)\.some\(\(x\) => DOMINI_TEAM\.some\(\(d\) => x\.trim\(\)\.toLowerCase\(\)\.endsWith\('@' \+ d\)\)\);/.test(LEADAPI));
-const conti = { 'ai-compila': 2, 'cs-api': 2, 'cs-assist': 2, 'cs-send': 3, 'lead-outreach': 4, 'mat-api': 2, 'push-api': 2 };
+const conti = { 'cs-api': 2, 'cs-assist': 2, 'cs-send': 3, 'lead-outreach': 4, 'mat-api': 2, 'push-api': 2 };
 t('27 EMAIL_TEAM solo nel cancello e nei blocchi sui destinatari (dichiarazione + usi contati)', EDGE.every((e) => (codice(read(`supabase/functions/${e}/index.ts`)).match(/EMAIL_TEAM/g) ?? []).length === conti[e]),
   EDGE.map((e) => e + '=' + (codice(read(`supabase/functions/${e}/index.ts`)).match(/EMAIL_TEAM/g) ?? []).length).join(' '));
 

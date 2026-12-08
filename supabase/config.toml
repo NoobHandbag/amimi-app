@@ -90,9 +90,6 @@ verify_jwt = false
 [functions.mat-api]
 verify_jwt = false
 
-[functions.ai-compila]
-verify_jwt = false
-
 # il cron (migr 0148) chiama la edge senza JWT; le azioni di una persona lo verificano nel codice
 [functions.lead-outreach]
 verify_jwt = false
@@ -128,9 +125,6 @@ verify_jwt = false
 # Tutte le altre edge vive (2026-12-07): ognuna fa il proprio controllo d'accesso (login del team, PIN di servizio, firma o token
 # propri), quindi verify_jwt resta false anche con un deploy lanciato senza --no-verify-jwt. tests/accesso_guardie.mjs
 # controlla che ogni cartella di supabase/functions abbia la sua sezione.
-[functions.activity-digest]
-verify_jwt = false
-
 [functions.ads-sync]
 verify_jwt = false
 
@@ -162,9 +156,6 @@ verify_jwt = false
 verify_jwt = false
 
 [functions.cs-sync]
-verify_jwt = false
-
-[functions.etl-load]
 verify_jwt = false
 
 [functions.mcp]

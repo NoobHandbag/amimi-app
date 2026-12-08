@@ -108,16 +108,6 @@ export const CRITERI_ORDER: { key: string; label: string; peso: number }[] = [
 // A pagine: PostgREST taglia a 1.000 righe SENZA errore (Regola Ferrea 20b). Il 22-09 la lista mostrava
 // "1000 profili" su 1.535, e i negozi oltre la millesima riga non si potevano ne' cercare ne' aprire.
 const PAGE = 1000;
-export async function fetchDossier(): Promise<LeadDossier[]> {
-  const out: LeadDossier[] = [];
-  for (let from = 0; ; from += PAGE) {
-    const { data, error } = await csClient.from('v_lead_dossier').select('*').order('totale', { ascending: false, nullsFirst: false }).order('nome').order('id').range(from, from + PAGE - 1);
-    if (error) throw new Error(error.message);
-    out.push(...((data ?? []) as LeadDossier[]));
-    // ci si ferma solo su una pagina VUOTA: un db-max-rows piu' basso di PAGE rifarebbe il taglio silenzioso
-    if (!(data ?? []).length) return out;
-  }
-}
 
 // v15 (15-10, "ci mette 5-10 secondi ogni volta"): la LISTA legge la vista snella v_lead_lista (migr 0160), circa 4 MB
 // invece dei 23,5 di v_lead_dossier letti in 8 pagine in serie. La prima pagina porta il conteggio, le altre partono in

@@ -352,7 +352,7 @@ Registro SEPARATO dal core (Regola 19): le materie prime non hanno CODICE_AMIIMI
 - **`ai_compila_log`**: una riga per chiamata a Gemini (chi, email, target, n_immagini, input_hash, testo, modello, ms, output, errore, esito `proposto|confermato|modificato|scartato|errore`, ref_tabella/ref_id, esito_at). RLS ON, nessun privilegio ai ruoli applicativi. Serve a misurare quanto l'AI aiuta.
 - Storage: policy `mat_assets_ins` (INSERT per authenticated @amimi.it, SOLO sotto `inbox/`); i file del seed restano del service_role.
 - Trigger `mat_suppliers_touch` / `mat_items_touch` (`updated_at` che si aggiorna davvero).
-- `v_mat_settings` espone ora tre chiavi: `mat_enabled` (sezione), `mat_write_enabled` (bottoni di scrittura, edge mat-api), `ai_compila_enabled` (bottone "Compila", edge ai-compila). Default dei due nuovi: `false`.
+- `v_mat_settings` espone ora tre chiavi: `mat_enabled` (sezione), `mat_write_enabled` (bottoni di scrittura, edge mat-api), `ai_compila_enabled` (bottone "Compila", edge ai-compila). Default dei due nuovi: `false`. 08-12-2026: edge ai-compila e bottoni tolti, il web non legge piu' `ai_compila_enabled`; flag e `ai_compila_log` restano fino alla migrazione di pulizia.
 - Scritture: SOLO edge `mat-api` (vedi EDGE_FUNCTIONS.md). Il client carica i file nel bucket e poi li registra con `asset_add`.
 
 ## 17. Villaggio: solo un interruttore (migr 0162, 2026-10-16)

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { csClient, EMAIL_TEAM_TESTO } from '../lib/csClient';
-import { CATEGORIE, TINTA, UNITA, aiCompila, bassa, fetchAcquisti, fetchAssets, fetchCatalogo, fetchFornitori, fetchMatSettings, fmtPrezzo, matApi, raggruppa, signedUrls, uploadInbox, v } from '../lib/matApi';
-import type { AiCampo, MatAcquisto, MatAsset, MatCatalogo, MatFornitore, MatGruppo, MatSettings, PropostaFornitore, PropostaMateriale } from '../lib/matApi';
+import { CATEGORIE, TINTA, UNITA, fetchAcquisti, fetchAssets, fetchCatalogo, fetchFornitori, fetchMatSettings, fmtPrezzo, matApi, raggruppa, signedUrls, uploadInbox } from '../lib/matApi';
+import type { MatAcquisto, MatAsset, MatCatalogo, MatFornitore, MatGruppo, MatSettings } from '../lib/matApi';
 import Icon from '../components/Icon';
 import AppBar from '../components/AppBar';
 import { toast } from '../lib/toast';
@@ -9,10 +9,10 @@ import '../styles/screens/materiali.css';
 
 // Sezione "Materie prime" (modulo mat_*, migr 0140 + 0144): il catalogo dei materiali offerti o acquistati dai
 // fornitori di pelli, tessuti, nastri e accessori, in stile vetrina, con scheda, fornitori e (Fase 2) i form di
-// inserimento con lo strato AI "Compila": foto o documento + nota dettata -> proposta dei campi -> l'umano corregge e
-// conferma -> la edge mat-api scrive. E' la meta' MATERIE PRIME dell'area Fornitori (l'altra e' Ordini). Niente stock, niente CE.
+// inserimento a mano con foto o documento allegati -> la edge mat-api scrive. Lo strato AI "Compila" (edge ai-compila)
+// e' stato tolto l'08-12-2026: zero usi dal 23-09 (ai_compila_log vuota). E' la meta' MATERIE PRIME dell'area Fornitori (l'altra e' Ordini). Niente stock, niente CE.
 // Login Supabase Auth @amimi.it (stesso client di Assistenza e Negozi); foto e PDF nel bucket privato mat-assets con URL firmati.
-// Flag: mat_enabled (sezione), mat_write_enabled (bottoni di scrittura), ai_compila_enabled (bottone "Compila").
+// Flag: mat_enabled (sezione), mat_write_enabled (bottoni di scrittura).
 
 const fmtD = (iso: string | null | undefined) => { if (!iso) return ''; const d = new Date(iso); return isNaN(d.getTime()) ? iso.slice(0, 10) : d.toLocaleDateString('it-IT', { day: 'numeric', month: 'short', year: 'numeric' }); };
 const eur = (n: number | null | undefined) => (n == null ? '' : Number(n).toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €');
@@ -50,8 +50,8 @@ function Card({ g, url, onOpen }: { g: MatGruppo; url: string | undefined; onOpe
   );
 }
 
-// ---- "Foto o documento + nota" + bottone Compila: il pezzo comune ai tre form (materiale, fornitore, ordine) ----
-function AiBox({ files, setFiles, testo, setTesto, busy, onCompila, abilitato, avviso }: { files: File[]; setFiles: (f: File[]) => void; testo: string; setTesto: (s: string) => void; busy: boolean; onCompila: () => void; abilitato: boolean; avviso: string | null }) {
+// ---- "Foto o documento": il pezzo comune ai form materiale e fornitore (i file si allegano al salvataggio) ----
+function FileBox({ files, setFiles }: { files: File[]; setFiles: (f: File[]) => void }) {
   const ref = useRef<HTMLInputElement>(null);
   return (
     <div className="mat-aibox">
@@ -63,18 +63,12 @@ function AiBox({ files, setFiles, testo, setTesto, busy, onCompila, abilitato, a
         {files.map((f, i) => <span key={i} className="chip" onClick={() => setFiles(files.filter((_, j) => j !== i))}>{f.name.slice(0, 22)} ✕</span>)}
         <button type="button" className="chip" onClick={() => ref.current?.click()} disabled={files.length >= 4}>+ foto / PDF</button>
       </div>
-      <textarea className="txt" rows={2} value={testo} onChange={(e) => setTesto(e.target.value)} placeholder="Nota (detta col microfono della tastiera): es. offerta Damapel cocco nero e bordeaux, 40 al mq…" style={{ width: '100%', marginTop: 8 }} />
-      {abilitato
-        ? <button type="button" className="ds-btn secondary full" style={{ marginTop: 8 }} disabled={busy || (!files.length && !testo.trim())} onClick={onCompila}><Icon name="sparkles" size={16} /> {busy ? 'Compilo…' : 'Compila con l\'AI'}</button>
-        : <div className="muted" style={{ fontSize: 11, marginTop: 6 }}>Compilazione AI spenta: compila a mano (i file si allegano comunque al salvataggio).</div>}
-      {avviso && <div className="card warn" style={{ marginTop: 8, marginBottom: 0 }}>{avviso}</div>}
     </div>
   );
 }
-const cls = (low: Set<string>, k: string) => `txt${low.has(k) ? ' mat-low' : ''}`;
 
-// Upload dei file scelti, una volta sola per file: la mappa File -> path sopravvive a Compila e Salva, quindi aggiungere
-// una foto dopo la prima compilazione carica SOLO quella (niente doppioni orfani sotto inbox/).
+// Upload dei file scelti, una volta sola per file: la mappa File -> path sopravvive a un salvataggio fallito, quindi
+// riprovare carica SOLO i file nuovi (niente doppioni orfani sotto inbox/).
 function useUploader(chi: string) {
   const done = useRef(new Map<File, string>());
   return async (files: File[]): Promise<string[]> => {
@@ -89,50 +83,17 @@ function useUploader(chi: string) {
 }
 
 // ---- Nuovo materiale (con offerta iniziale e file) ----
-function NuovoMateriale({ chi, settings, fornitori, gruppi, onBack, onSaved }: { chi: string; settings: MatSettings; fornitori: MatFornitore[]; gruppi: MatGruppo[]; onBack: () => void; onSaved: () => void }) {
-  const [files, setFiles] = useState<File[]>([]); const [testo, setTesto] = useState('');
-  const [busy, setBusy] = useState(false); const [saving, setSaving] = useState(false);
-  const [logId, setLogId] = useState<string | null>(null); const [prop, setProp] = useState<PropostaMateriale | null>(null);
-  const [avviso, setAvviso] = useState<string | null>(null);
+function NuovoMateriale({ chi, fornitori, gruppi, onBack, onSaved }: { chi: string; fornitori: MatFornitore[]; gruppi: MatGruppo[]; onBack: () => void; onSaved: () => void }) {
+  const [files, setFiles] = useState<File[]>([]);
+  const [saving, setSaving] = useState(false);
   const carica = useUploader(chi);
-  const [low, setLow] = useState<Set<string>>(new Set());
   const [f, setF] = useState({ fornitore: '', categoria: '', materiale: '', articolo: '', colori: '', unita: '', tipo: 'offerta', prezzo: '', prezzoText: '', disponibilita: '', minOrdine: '', leadTime: '', condizioni: '', data: oggi(), documento: '', note: '' });
   // le immagini allegate sono campioni (foto del materiale, diventano la miniatura) o documenti (proforma, listino: NON in vetrina)
   const [immaginiSono, setImmaginiSono] = useState<'campioni' | 'documenti'>('campioni');
   const set = (k: keyof typeof f, val: string) => setF((p) => ({ ...p, [k]: val }));
   const nomiForn = useMemo(() => fornitori.map((x) => x.nome), [fornitori]);
-  // contesto per l'AI: nome corto + ragione sociale (la proforma Vicenza Pelli e' intestata "Conceria San Biagio srl");
-  // il match_esistente torna con la stringa completa e va riportato al nome corto
-  const ctxForn = useMemo(() => fornitori.map((x) => x.ragione_sociale && x.ragione_sociale.toLowerCase() !== x.nome.toLowerCase() ? `${x.nome} (${x.ragione_sociale})` : x.nome), [fornitori]);
-  const toNome = (s: string | null | undefined) => { if (!s) return null; const i = ctxForn.indexOf(s); return i >= 0 ? fornitori[i].nome : s; };
   const nomiMat = useMemo(() => [...new Set(gruppi.map((g) => g.materiale))], [gruppi]);
   const fornEsiste = nomiForn.some((n) => n.toLowerCase() === f.fornitore.trim().toLowerCase());
-
-  const compila = async () => {
-    setBusy(true); setAvviso(null);
-    try {
-      const up = await carica(files);
-      const r = await aiCompila<PropostaMateriale>(chi, 'materiale', up, testo, { fornitori: ctxForn, materiali: nomiMat });
-      const p = r.proposta; setProp(p); setLogId(r.log_id); setAvviso(p.avviso);
-      const lowSet = new Set<string>();
-      const pick = (k: keyof typeof f, c: { valore: unknown; confidenza: number } | undefined, val: string | null) => { if (val != null && val !== '') { set(k, val); if (bassa(c as never)) lowSet.add(k); } };
-      pick('fornitore', p.fornitore, toNome(p.fornitore?.match_esistente) || v(p.fornitore));
-      // una proforma o una fattura fotografata non e' un campione: non deve diventare la miniatura del materiale
-      if (v(p.tipo) === 'acquistato') setImmaginiSono('documenti');
-      pick('categoria', p.categoria, v(p.categoria)); pick('materiale', p.materiale, p.materiale?.match_esistente || v(p.materiale));
-      pick('articolo', p.articolo_fornitore, v(p.articolo_fornitore));
-      const colori = (p.colori ?? []).map((c) => c.valore).filter(Boolean).join(', '); if (colori) { set('colori', colori); if ((p.colori ?? []).some((c) => bassa(c))) lowSet.add('colori'); }
-      pick('unita', p.unita, v(p.unita)); pick('tipo', p.tipo, v(p.tipo));
-      if (p.prezzo?.valore != null) pick('prezzo', p.prezzo, String(p.prezzo.valore)); else if (p.prezzo?.testo) pick('prezzoText', p.prezzo, p.prezzo.testo);
-      pick('disponibilita', p.disponibilita, v(p.disponibilita)); pick('minOrdine', p.min_ordine, v(p.min_ordine)); pick('leadTime', p.lead_time, v(p.lead_time));
-      pick('condizioni', p.condizioni_pagamento, v(p.condizioni_pagamento)); pick('data', p.data, v(p.data)); pick('documento', p.documento_fonte, v(p.documento_fonte));
-      const extra = [v(p.note), p.quantita?.valore != null ? `Acquisto: quantita' ${p.quantita.valore}` : null, p.importo_totale?.valore != null ? `importo ${p.importo_totale.valore}` : null].filter(Boolean).join('. ');
-      if (extra) set('note', extra);
-      setLow(lowSet);
-      toast('Proposta pronta: controlla i campi evidenziati e conferma', 'ok');
-    } catch (e) { toast((e as Error).message, 'err'); }
-    finally { setBusy(false); }
-  };
 
   const salva = async () => {
     const forn = f.fornitore.trim(), mat = f.materiale.trim();
@@ -142,11 +103,10 @@ function NuovoMateriale({ chi, settings, fornitori, gruppi, onBack, onSaved }: {
     if (f.prezzo && !/^\d+([.,]\d+)?$/.test(f.prezzo.trim())) return toast('Prezzo: un numero, oppure usa il campo testo per range e scaglioni', 'err');
     setSaving(true);
     try {
-      const modificato = !!prop && (v(prop.materiale) !== mat || String(prop.prezzo?.valore ?? '') !== f.prezzo.trim() || (prop.colori ?? []).map((c) => c.valore).join(', ') !== f.colori.trim());
       const sup = await matApi('supplier_upsert', chi, { nome: forn, condizioni_pagamento: f.condizioni || null });
       const colori = f.colori.split(/[,;\n]/).map((c) => c.trim()).filter(Boolean);
       const offerta = (f.prezzo || f.prezzoText || f.disponibilita) ? { tipo: 'offerta', prezzo: f.prezzo ? Number(f.prezzo.replace(',', '.')) : null, prezzo_text: f.prezzo ? null : (f.prezzoText || null), unita: f.unita || null, disponibilita: f.disponibilita || null, min_ordine: f.minOrdine || null, lead_time: f.leadTime || null, data: f.data || null, documento_fonte: f.documento || null } : null;
-      const res = await matApi('item_upsert', chi, { supplier_id: sup.id, categoria: f.categoria, materiale: mat, articolo_fornitore: f.articolo || null, colori: colori.length ? colori : [null], unita: f.unita || null, note: [f.note, f.tipo === 'acquistato' ? `Acquisto (registrazione acquisti in Fase 3): ${f.documento || ''}` : ''].filter(Boolean).join('. ') || null, offerta, ai_log_id: logId, ai_modificato: modificato });
+      const res = await matApi('item_upsert', chi, { supplier_id: sup.id, categoria: f.categoria, materiale: mat, articolo_fornitore: f.articolo || null, colori: colori.length ? colori : [null], unita: f.unita || null, note: [f.note, f.tipo === 'acquistato' ? `Acquisto (registrazione acquisti in Fase 3): ${f.documento || ''}` : ''].filter(Boolean).join('. ') || null, offerta });
       const up = await carica(files);
       for (let i = 0; i < up.length; i++) {
         const fl = files[i];
@@ -163,7 +123,7 @@ function NuovoMateriale({ chi, settings, fornitori, gruppi, onBack, onSaved }: {
   return (
     <div className="screen scr-materiali">
       <AppBar title="Nuovo materiale" onBack={onBack} backLabel="Catalogo" />
-      <AiBox files={files} setFiles={setFiles} testo={testo} setTesto={setTesto} busy={busy} onCompila={compila} abilitato={settings.ai} avviso={avviso} />
+      <FileBox files={files} setFiles={setFiles} />
       {files.some((fl) => fl.type.startsWith('image/')) && (
         <div className="chips" style={{ marginTop: -6, marginBottom: 10, alignItems: 'center' }}>
           <span className="muted" style={{ fontSize: 12 }}>Le immagini sono:</span>
@@ -172,17 +132,17 @@ function NuovoMateriale({ chi, settings, fornitori, gruppi, onBack, onSaved }: {
         </div>)}
       <div className="card mat-form">
         <label className="fl">Fornitore {f.fornitore && !fornEsiste && <span className="mat-badge">nuovo</span>}</label>
-        <input className={cls(low, 'fornitore')} list="mat-forn" value={f.fornitore} onChange={(e) => set('fornitore', e.target.value)} placeholder="Es. Damapel" />
+        <input className="txt" list="mat-forn" value={f.fornitore} onChange={(e) => set('fornitore', e.target.value)} placeholder="Es. Damapel" />
         <datalist id="mat-forn">{nomiForn.map((n) => <option key={n} value={n} />)}</datalist>
-        {!fornEsiste && f.fornitore && <input className={cls(low, 'condizioni')} value={f.condizioni} onChange={(e) => set('condizioni', e.target.value)} placeholder="Condizioni di pagamento (se le sai)" />}
+        {!fornEsiste && f.fornitore && <input className="txt" value={f.condizioni} onChange={(e) => set('condizioni', e.target.value)} placeholder="Condizioni di pagamento (se le sai)" />}
         <label className="fl">Categoria</label>
-        <div className="chips">{CATEGORIE.map((c) => <button key={c} type="button" className={`chip ${f.categoria === c ? 'on' : ''}${low.has('categoria') && f.categoria === c ? ' mat-low' : ''}`} onClick={() => set('categoria', c)}>{c}</button>)}</div>
+        <div className="chips">{CATEGORIE.map((c) => <button key={c} type="button" className={`chip ${f.categoria === c ? 'on' : ''}`} onClick={() => set('categoria', c)}>{c}</button>)}</div>
         <label className="fl">Materiale</label>
-        <input className={cls(low, 'materiale')} list="mat-mat" value={f.materiale} onChange={(e) => set('materiale', e.target.value)} placeholder="Es. Cocco stampato lucido" />
+        <input className="txt" list="mat-mat" value={f.materiale} onChange={(e) => set('materiale', e.target.value)} placeholder="Es. Cocco stampato lucido" />
         <datalist id="mat-mat">{nomiMat.map((n) => <option key={n} value={n} />)}</datalist>
-        <input className={cls(low, 'articolo')} value={f.articolo} onChange={(e) => set('articolo', e.target.value)} placeholder="Articolo del fornitore (opzionale)" />
+        <input className="txt" value={f.articolo} onChange={(e) => set('articolo', e.target.value)} placeholder="Articolo del fornitore (opzionale)" />
         <label className="fl">Colori (separati da virgola)</label>
-        <input className={cls(low, 'colori')} value={f.colori} onChange={(e) => set('colori', e.target.value)} placeholder="Nero, Bordeaux, Marrone" />
+        <input className="txt" value={f.colori} onChange={(e) => set('colori', e.target.value)} placeholder="Nero, Bordeaux, Marrone" />
         <label className="fl">Unita' e tipo</label>
         <div className="chips">{UNITA.map((u) => <button key={u} type="button" className={`chip ${f.unita === u ? 'on' : ''}`} onClick={() => set('unita', f.unita === u ? '' : u)}>{u}</button>)}
           <span style={{ width: 8 }} />
@@ -190,20 +150,19 @@ function NuovoMateriale({ chi, settings, fornitori, gruppi, onBack, onSaved }: {
           <button type="button" className={`chip ${f.tipo === 'acquistato' ? 'on' : ''}`} onClick={() => set('tipo', 'acquistato')}>acquistato</button></div>
         <label className="fl">Prezzo</label>
         <div style={{ display: 'flex', gap: 6 }}>
-          <input className={cls(low, 'prezzo')} type="text" inputMode="decimal" value={f.prezzo} onChange={(e) => set('prezzo', e.target.value)} placeholder="numero (es. 40)" style={{ flex: 1 }} />
-          <input className={cls(low, 'prezzoText')} value={f.prezzoText} onChange={(e) => set('prezzoText', e.target.value)} placeholder="o testo fedele (40-45/mq)" style={{ flex: 2 }} />
+          <input className="txt" type="text" inputMode="decimal" value={f.prezzo} onChange={(e) => set('prezzo', e.target.value)} placeholder="numero (es. 40)" style={{ flex: 1 }} />
+          <input className="txt" value={f.prezzoText} onChange={(e) => set('prezzoText', e.target.value)} placeholder="o testo fedele (40-45/mq)" style={{ flex: 2 }} />
         </div>
-        <input className={cls(low, 'disponibilita')} value={f.disponibilita} onChange={(e) => set('disponibilita', e.target.value)} placeholder="Disponibilita' (es. ~120 mq in stock)" />
+        <input className="txt" value={f.disponibilita} onChange={(e) => set('disponibilita', e.target.value)} placeholder="Disponibilita' (es. ~120 mq in stock)" />
         <div style={{ display: 'flex', gap: 6 }}>
-          <input className={cls(low, 'minOrdine')} value={f.minOrdine} onChange={(e) => set('minOrdine', e.target.value)} placeholder="Minimo d'ordine" style={{ flex: 1 }} />
-          <input className={cls(low, 'leadTime')} value={f.leadTime} onChange={(e) => set('leadTime', e.target.value)} placeholder="Tempi (es. 4-5 settimane)" style={{ flex: 1 }} />
+          <input className="txt" value={f.minOrdine} onChange={(e) => set('minOrdine', e.target.value)} placeholder="Minimo d'ordine" style={{ flex: 1 }} />
+          <input className="txt" value={f.leadTime} onChange={(e) => set('leadTime', e.target.value)} placeholder="Tempi (es. 4-5 settimane)" style={{ flex: 1 }} />
         </div>
         <div style={{ display: 'flex', gap: 6 }}>
-          <input className={cls(low, 'data')} type="date" value={f.data} onChange={(e) => set('data', e.target.value)} style={{ flex: 1 }} />
-          <input className={cls(low, 'documento')} value={f.documento} onChange={(e) => set('documento', e.target.value)} placeholder="Fonte (es. email Damapel 07/09, proforma 496)" style={{ flex: 2 }} />
+          <input className="txt" type="date" value={f.data} onChange={(e) => set('data', e.target.value)} style={{ flex: 1 }} />
+          <input className="txt" value={f.documento} onChange={(e) => set('documento', e.target.value)} placeholder="Fonte (es. email Damapel 07/09, proforma 496)" style={{ flex: 2 }} />
         </div>
-        <textarea className={cls(low, 'note')} rows={2} value={f.note} onChange={(e) => set('note', e.target.value)} placeholder="Note" />
-        {low.size > 0 && <div className="muted" style={{ fontSize: 11 }}>I campi in giallo hanno confidenza bassa: controllali sul documento.</div>}
+        <textarea className="txt" rows={2} value={f.note} onChange={(e) => set('note', e.target.value)} placeholder="Note" />
         <button className="submit" disabled={saving} onClick={salva} type="button">{saving ? 'Salvo…' : 'Conferma e salva'}</button>
       </div>
     </div>
@@ -211,33 +170,18 @@ function NuovoMateriale({ chi, settings, fornitori, gruppi, onBack, onSaved }: {
 }
 
 // ---- Nuovo fornitore ----
-function NuovoFornitore({ chi, settings, fornitori, onBack, onSaved }: { chi: string; settings: MatSettings; fornitori: MatFornitore[]; onBack: () => void; onSaved: () => void }) {
-  const [files, setFiles] = useState<File[]>([]); const [testo, setTesto] = useState('');
-  const [busy, setBusy] = useState(false); const [saving, setSaving] = useState(false);
-  const [logId, setLogId] = useState<string | null>(null); const [avviso, setAvviso] = useState<string | null>(null);
-  const [low, setLow] = useState<Set<string>>(new Set());
+function NuovoFornitore({ chi, fornitori, onBack, onSaved }: { chi: string; fornitori: MatFornitore[]; onBack: () => void; onSaved: () => void }) {
+  const [files, setFiles] = useState<File[]>([]);
+  const [saving, setSaving] = useState(false);
   const [f, setF] = useState({ nome: '', ragione_sociale: '', categoria_principale: '', email: '', telefono: '', referente: '', indirizzo: '', piva_vat: '', deposito_luogo: '', condizioni_pagamento: '', note: '' });
   const set = (k: keyof typeof f, val: string) => setF((p) => ({ ...p, [k]: val }));
   const esiste = fornitori.find((x) => x.nome.toLowerCase() === f.nome.trim().toLowerCase());
   const carica = useUploader(chi);
-  const ctxForn = useMemo(() => fornitori.map((x) => x.ragione_sociale && x.ragione_sociale.toLowerCase() !== x.nome.toLowerCase() ? `${x.nome} (${x.ragione_sociale})` : x.nome), [fornitori]);
-  const toNome = (s: string | null | undefined) => { if (!s) return null; const i = ctxForn.indexOf(s); return i >= 0 ? fornitori[i].nome : s; };
-  const compila = async () => {
-    setBusy(true); setAvviso(null);
-    try {
-      const up = await carica(files);
-      const r = await aiCompila<PropostaFornitore>(chi, 'fornitore', up, testo, { fornitori: ctxForn });
-      const p = r.proposta; setLogId(r.log_id); setAvviso(p.avviso);
-      const lowSet = new Set<string>();
-      for (const k of Object.keys(f) as (keyof typeof f)[]) { const c = (p as unknown as Record<string, AiCampo | undefined>)[k]; const val = k === 'nome' ? (toNome(c?.match_esistente) || c?.valore) : c?.valore; if (val) { set(k, val); if (bassa(c)) lowSet.add(k); } }
-      setLow(lowSet); toast('Proposta pronta: controlla e conferma', 'ok');
-    } catch (e) { toast((e as Error).message, 'err'); } finally { setBusy(false); }
-  };
   const salva = async () => {
     if (!f.nome.trim()) return toast('Nome mancante', 'err');
     setSaving(true);
     try {
-      const res = await matApi('supplier_upsert', chi, { ...f, nome: f.nome.trim(), ai_log_id: logId });
+      const res = await matApi('supplier_upsert', chi, { ...f, nome: f.nome.trim() });
       const up = await carica(files);
       for (let i = 0; i < up.length; i++) await matApi('asset_add', chi, { path: up[i], tipo: 'documento', titolo: files[i].name, supplier_id: res.id, fonte: `app, ${chi}, ${oggi()}` });
       toast(res.creato ? 'Fornitore creato' : 'Fornitore aggiornato', 'ok'); onSaved();
@@ -247,10 +191,10 @@ function NuovoFornitore({ chi, settings, fornitori, onBack, onSaved }: { chi: st
   return (
     <div className="screen scr-materiali">
       <AppBar title="Nuovo fornitore" onBack={onBack} backLabel="Fornitori" />
-      <AiBox files={files} setFiles={setFiles} testo={testo} setTesto={setTesto} busy={busy} onCompila={compila} abilitato={settings.ai} avviso={avviso} />
+      <FileBox files={files} setFiles={setFiles} />
       <div className="card mat-form">
         {esiste && <div className="card warn" style={{ marginBottom: 8 }}>Esiste gia' "{esiste.nome}": salvando aggiorni i campi compilati, gli altri restano.</div>}
-        {campi.map(([k, ph]) => <input key={k} className={cls(low, k)} value={f[k]} onChange={(e) => set(k, e.target.value)} placeholder={ph} />)}
+        {campi.map(([k, ph]) => <input key={k} className="txt" value={f[k]} onChange={(e) => set(k, e.target.value)} placeholder={ph} />)}
         <button className="submit" disabled={saving} onClick={salva} type="button">{saving ? 'Salvo…' : esiste ? 'Aggiorna' : 'Crea fornitore'}</button>
       </div>
     </div>
@@ -425,7 +369,7 @@ export default function Materiali({ chi, onBack, onProdotti }: { chi: string; on
   const [email, setEmail] = useState(''); const [pwd, setPwd] = useState(''); const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [view, setView] = useState<'catalogo' | 'fornitori' | 'nuovo' | 'nuovo_fornitore'>('catalogo');
-  const [settings, setSettings] = useState<MatSettings>({ enabled: true, write: false, ai: false });
+  const [settings, setSettings] = useState<MatSettings>({ enabled: true, write: false });
   const [rows, setRows] = useState<MatCatalogo[] | null>(null);
   const [forn, setForn] = useState<MatFornitore[]>([]);
   const [acquisti, setAcquisti] = useState<MatAcquisto[]>([]);
@@ -506,8 +450,8 @@ export default function Materiali({ chi, onBack, onProdotti }: { chi: string; on
     </div>
   );
 
-  if (view === 'nuovo') return <NuovoMateriale chi={chi} settings={settings} fornitori={forn} gruppi={gruppi} onBack={() => setView('catalogo')} onSaved={() => { setView('catalogo'); reload(); }} />;
-  if (view === 'nuovo_fornitore') return <NuovoFornitore chi={chi} settings={settings} fornitori={forn} onBack={() => setView('fornitori')} onSaved={() => { setView('fornitori'); reload(); }} />;
+  if (view === 'nuovo') return <NuovoMateriale chi={chi} fornitori={forn} gruppi={gruppi} onBack={() => setView('catalogo')} onSaved={() => { setView('catalogo'); reload(); }} />;
+  if (view === 'nuovo_fornitore') return <NuovoFornitore chi={chi} fornitori={forn} onBack={() => setView('fornitori')} onSaved={() => { setView('fornitori'); reload(); }} />;
   if (selected) return <Scheda g={selected} acquisti={acquisti} materialiFornitore={materialiDelFornitore} settings={settings} chi={chi} onBack={() => setSel(null)} onChanged={reload} />;
 
   return (
@@ -523,7 +467,7 @@ export default function Materiali({ chi, onBack, onProdotti }: { chi: string; on
       {view === 'fornitori' && <Fornitori rows={forn} onPick={(nome) => { setFSup(nome); setView('catalogo'); }} onNew={() => setView('nuovo_fornitore')} canWrite={settings.write} />}
       {view === 'catalogo' && rows !== null && (
         <>
-          {settings.write && <button className="ds-btn secondary full" style={{ marginBottom: 10 }} type="button" onClick={() => setView('nuovo')}><Icon name="plus" size={17} /> Nuovo materiale{settings.ai ? ' (foto + AI)' : ''}</button>}
+          {settings.write && <button className="ds-btn secondary full" style={{ marginBottom: 10 }} type="button" onClick={() => setView('nuovo')}><Icon name="plus" size={17} /> Nuovo materiale</button>}
           <input className="txt" placeholder="Cerca materiale, colore, fornitore…" value={q} onChange={(e) => setQ(e.target.value)} style={{ width: '100%', marginBottom: 8 }} />
           <div className="mat-filters">
             <button type="button" className={`chip ${tipo === '' ? 'on' : ''}`} onClick={() => setTipo('')}>Tutti</button>
@@ -542,7 +486,7 @@ export default function Materiali({ chi, onBack, onProdotti }: { chi: string; on
           {visibili.length === 0
             ? <div className="card muted center">Nessun materiale con questi filtri.</div>
             : <div className="mat-grid">{visibili.map((g) => <Card key={g.key} g={g} url={g.foto_path ? urls[g.foto_path] : undefined} onOpen={() => setSel(g.key)} />)}</div>}
-          <p className="muted" style={{ fontSize: 11, marginTop: 14 }}><Icon name="search" size={12} /> {settings.write ? 'Nuovi materiali, offerte e foto si inseriscono da qui: l\'AI compila, tu confermi.' : 'Catalogo in sola lettura: le scritture dall\'app sono spente. Fino ad allora i nuovi materiali vanno nel Notion di Ginevra.'}</p>
+          <p className="muted" style={{ fontSize: 11, marginTop: 14 }}><Icon name="search" size={12} /> {settings.write ? 'Nuovi materiali, offerte e foto si inseriscono da qui.' : 'Catalogo in sola lettura: le scritture dall\'app sono spente. Fino ad allora i nuovi materiali vanno nel Notion di Ginevra.'}</p>
         </>
       )}
     </div>

@@ -102,13 +102,6 @@ export async function fetchInventory(): Promise<InvFull[]> {
   return (data ?? []) as InvFull[];
 }
 
-/** Foto per codice (solo le due colonne che servono a chi mostra miniature, es. l'ordine da foglio). */
-export async function fetchFotoProdotti(): Promise<Map<string, string>> {
-  const { data, error } = await supabase.from('v_inventory').select('codice,image_url').not('image_url', 'is', null);
-  if (error) throw new Error(error.message);
-  return new Map((data ?? []).map((r: { codice: string; image_url: string }) => [r.codice, r.image_url]));
-}
-
 export type CV = { negozio: string; codice: string; item: string | null; variant: string | null; image_url: string | null; pezzi: number };
 export async function fetchContoVendita(): Promise<CV[]> {
   const { data, error } = await supabase
@@ -213,7 +206,6 @@ export type AdsCreativeStatus = {
 export type AdsSetModello = { product_set_id: string; categoria: string; modello: string; prodotti: number | string; live: number | string };
 export type AdsCatModello = { categoria: string; modello: string; prodotti: number | string; su_shopify: number | string; live: number | string };
 export type AdsWeekly = { settimana: string; spend: number | string | null; purchases: number | string | null; value: number | string | null; cpa: number | string | null; roas: number | string | null; spend_wow: number | string | null; purchases_wow: number | string | null };
-export type AdsSetInventory = { product_set_id: string; prodotti_nel_set: number | string; prodotti_risolti: number | string; prodotti_oos: number | string; prodotti_low_stock: number | string; prodotti_non_su_shopify: number | string; pct_oos: number | string | null };
 
 export async function fetchAdsCreativeStatus(): Promise<AdsCreativeStatus[]> {
   const { data, error } = await supabase.from('v_ads_creative_status').select('*').order('spend_7', { ascending: false, nullsFirst: false });
@@ -224,11 +216,6 @@ export async function fetchAdsWeekly(): Promise<AdsWeekly[]> {
   const { data, error } = await supabase.from('v_ads_weekly_account').select('*').order('settimana', { ascending: false }).limit(16);
   if (error) throw error;
   return (data ?? []) as AdsWeekly[];
-}
-export async function fetchAdsSetInventory(): Promise<AdsSetInventory[]> {
-  const { data, error } = await supabase.from('v_ads_set_inventory').select('*').order('prodotti_nel_set', { ascending: false });
-  if (error) throw error;
-  return (data ?? []) as AdsSetInventory[];
 }
 export async function fetchAdsSetModelli(): Promise<AdsSetModello[]> {
   const { data, error } = await supabase.from('v_ads_set_modelli').select('*');
@@ -387,11 +374,6 @@ export async function fetchSiblingDescription(item: string, excludeCodice: strin
 
 // ---------- FLOW 4/5: expenses ----------
 export type ExpPending = { id: string; date_paid: string | null; operazione: string | null; costo: number; categoria: string | null; sottocategoria: string | null; amimi: boolean; note: string | null; proposed_by: string | null; status: string };
-export async function fetchExpensesPending(): Promise<ExpPending[]> {
-  const { data, error } = await supabase.from('v_expenses_pending').select('*');
-  if (error) throw new Error(error.message);
-  return (data ?? []) as ExpPending[];
-}
 // coda di revisione completa: proposte pending + storiche con nota "DA VERIFICARE"
 export type ExpReview = ExpPending & { year: number; month: number; date_reported: string | null; amimi_raw: string | null; created_at: string };
 export async function fetchExpensesReview(): Promise<ExpReview[]> {
@@ -495,22 +477,12 @@ async function fnCall(fn: string, body: Record<string, unknown>) {
     method: 'POST', headers: { 'content-type': 'application/json', ...(await authHeaders()) }, body: JSON.stringify(body),
   }).then(async (r) => { const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(r.status === 401 ? SESSIONE_SCADUTA : (j.error || 'Errore ' + r.status)); return j; });
 }
-export const syncShopifyStock = (pin: string) => fnCall('shopify-stock', { action: 'sync', pin });
-export const realignShopify = (codici: string[], pin: string, chi: string) => fnCall('shopify-stock', { action: 'realign', codici, pin, chi });
 // giro completo on-demand (come i cron :17 + :27): pull mirror -> push Shopify := disponibili.
 // Unico writer stock = edge shopify-stock (Regola 15). Cooldown lato server (45s) + disable lato client.
 export type SyncNowResult = { ok?: boolean; skipped?: string; cooldown_s?: number; error?: string;
   sync?: { synced?: number }; realign?: { skipped?: string; error?: string; pushed?: number; held?: number; ok?: number; failed?: number; untracked?: string[]; unmapped?: string[] } };
 export const syncNowShopify = (pin: string, chi: string): Promise<SyncNowResult> =>
   fnCall('shopify-stock', { action: 'sync_now', pin, chi }) as Promise<SyncNowResult>;
-
-// ---------- FLOW 6: NL -> SQL ----------
-export type AskResult = { ok?: boolean; sql?: string; rows?: Record<string, unknown>[]; error?: string; needs_key?: boolean };
-export const askData = (question: string, pin: string): Promise<AskResult> => fnCall('ask-data', { question, pin }) as Promise<AskResult>;
-
-// §6 redesign: riepilogo Gemini delle ultime attività (change_log). Sola lettura, gated PIN.
-export type ActivityDigest = { summary?: string | null; generated_at?: string; count?: number; error?: string; needs_key?: boolean };
-export const fetchActivityDigest = (pin: string): Promise<ActivityDigest> => fnCall('activity-digest', { pin }) as Promise<ActivityDigest>;
 
 // ---------- FLOW 6 v2: Assistente AI (read-only, gated ai_enabled) ----------
 export type AsstMsg = { ruolo: 'user' | 'assistant'; testo: string };

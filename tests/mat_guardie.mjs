@@ -57,14 +57,13 @@ t('23 login gate: la pagina mostra il login se non c\'e\' sessione csClient', /c
 t('24 Tab materiali dichiarata e tile "Materie prime" per Ginevra', /'materiali'/.test(PEOPLE) && /label: 'Materie prime', tab: 'materiali'/.test(PEOPLE));
 t('25 App: rotta #materiali e pagina gated dal flag', /#materiali/.test(APP) && /matEnabled/.test(APP));
 
-// ---------------------------------------------------------------- Fase 2 (migr 0144, mat-api, ai-compila)
+// ---------------------------------------------------------------- Fase 2 (migr 0144, mat-api)
+// 08-12-2026: la edge ai-compila e lo strato AI della pagina e degli ordini sono stati tolti (zero usi); le guardie
+// che restano sono in tests/codice_morto_guardie.mjs. 26-30 restano: pinnano il testo della migrazione 0144, che non cambia.
 const M2 = read('supabase/migrations/0144_mat_fase2.sql');
 const MAPI = read('supabase/functions/mat-api/index.ts');
-const AI = read('supabase/functions/ai-compila/index.ts');
-const PROMPT = read('supabase/functions/ai-compila/prompt.ts');
 const TOML = read('supabase/config.toml');
-const ORD = read('web/src/components/SupplierOrderForm.tsx');
-const mapi = noTs(MAPI), ai = noTs(AI);
+const mapi = noTs(MAPI);
 
 console.log('\n== Fase 2: migrazione 0144 ==');
 t('26 ai_compila_log con RLS e nessun privilegio ai ruoli applicativi', /create table if not exists ai_compila_log/.test(M2) && /alter table ai_compila_log enable row level security/.test(M2) && /revoke all on ai_compila_log from anon, authenticated/.test(M2));
@@ -84,29 +83,14 @@ t('37 mat-api: 23505 trattato come gia\' presente (chiave naturale = UNIQUE a DB
 t('38 mat-api: asset_add solo sotto inbox/ e con file verificato nel bucket', /path\.startsWith\('inbox\/'\)/.test(mapi) && /storage\.from\('mat-assets'\)\.list\(/.test(mapi));
 t('39 mat-api: categoria e unita validate sulle liste, prezzo numerico >= 0', /CATEGORIE\.has\(categoria\)/.test(mapi) && /UNITA\.has\(/.test(mapi) && /n >= 0 \? n : 'bad'/.test(mapi));
 
-console.log('\n== Fase 2: ai-compila (sola lettura + Gemini) ==');
-t('40 ai-compila: stessa autorizzazione (getUser + EMAIL_TEAM, migr 0161)', /auth\.getUser\(token\)/.test(ai) && /if \(!EMAIL_TEAM\.test\(email\)\) return json\(\{ error: 'dominio non ammesso' \}, 403\)/.test(ai));
-t('41 ai-compila: flag ai_compila_enabled, OFF = state off senza chiamare Gemini', /'ai_compila_enabled'/.test(ai) && ai.indexOf("return json({ state: 'off' })") < ai.indexOf('generativelanguage.googleapis.com'));
-t('42 ai-compila: scrive SOLO ai_compila_log', ![...ai.matchAll(/\.from\('([a-z_]+)'\)\.(insert|update|upsert|delete)/g)].some((m) => m[1] !== 'ai_compila_log'));
-t('43 ai-compila: structured output (responseSchema + JSON), temperatura 0, MAI thinkingConfig nel codice', /responseMimeType: 'application\/json'/.test(ai) && /responseSchema: responseSchema\(target\)/.test(ai) && /temperature: 0/.test(ai) && !/thinkingConfig/.test(ai + noTs(PROMPT)));
-t('44 ai-compila: tetti (4 immagini, 4 MB, testo 2000) e timeout 25 s', /MAX_IMG = 4/.test(ai) && /4 \* 1024 \* 1024/.test(ai) && /MAX_TESTO = 2000/.test(ai) && /TIMEOUT_MS = 25000/.test(ai));
-t('45 ai-compila: errore Gemini = 503 ai_failed, mai una proposta vuota', /return json\(\{ error: 'ai_failed'/.test(ai) && /ai_invalid/.test(ai));
-t('46 ai-compila: immagini solo da inbox/ o dagli asset registrati', /p\.startsWith\('inbox\/'\)/.test(ai) && /from\('mat_assets'\)\.select\('path'\)/.test(ai));
-t('47 prompt: Regola 1 nel prompt (numero solo se scritto, range in testo)', /SOLO se e' scritto nel documento/.test(PROMPT) && /vanno nel campo di testo fedele/.test(PROMPT));
-t('48 prompt: validaOutput rifiuta prezzo con valore E testo, categoria fuori lista', /prezzo con valore E testo insieme/.test(PROMPT) && /categoria fuori lista/.test(PROMPT));
-t('49 prompt.ts senza dipendenze Deno (importabile dal golden test in Node)', !/Deno\./.test(PROMPT) && !/from 'jsr:/.test(PROMPT));
-t('50 config.toml: verify_jwt = false pinnato per mat-api e ai-compila', /\[functions\.mat-api\]\s*\nverify_jwt = false/.test(TOML) && /\[functions\.ai-compila\]\s*\nverify_jwt = false/.test(TOML));
+t('50 config.toml: verify_jwt = false pinnato per mat-api', /\[functions\.mat-api\]\s*\nverify_jwt = false/.test(TOML));
 
 console.log('\n== Fase 2: frontend ==');
 t('51 matApi: scritture solo via mat-api con il token utente, mai insert/update diretti', /functions\/v1\/\$\{name\}/.test(API) && /authorization: 'Bearer ' \+ token/.test(API) && !/\.(insert|update|upsert|delete)\(/.test(noTs(API)));
 t('52 matApi: upload solo sotto inbox/ nel bucket mat-assets', /`inbox\/\$\{chiKey\(chi\)\}\/\$\{day\}\/\$\{crypto\.randomUUID\(\)\}/.test(API) && /storage\.from\('mat-assets'\)\.upload/.test(API));
-t('53 pagina: bottoni di scrittura gated da settings.write, Compila da settings.ai', /settings\.write && <button/.test(PAGE) && /abilitato=\{settings\.ai\}/.test(PAGE));
-t('54 pagina: salvataggio solo dopo conferma umana (Conferma e salva), mai auto-save dopo Compila', /Conferma e salva/.test(PAGE) && !/onCompila[\s\S]{0,200}salva\(\)/.test(PAGE));
-t('55 pagina: confidenza bassa evidenziata (mat-low) e prezzo numerico validato', /mat-low/.test(PAGE) && /\^\\d\+\(\[\.,\]\\d\+\)\?\$/.test(PAGE));
-t('56 ordini: la proposta AI aggiunge SOLO varianti esistenti, le altre restano da confermare (nessuno stub automatico)', /nonTrovate\.push/.test(ORD) && !/nuovo: true, wip: false \}\]\);[\s\S]{0,80}aggiunte\+\+/.test(ORD) && /createOrderMulti\(forn, dataOrd, righe, pin, chi\)/.test(ORD));
-t('57 ordini: pannello AI gated dal flag e dal login csClient', /const aiPanel = aiOn \?/.test(ORD) && /aiLogged/.test(ORD) && /fetchMatSettings\(\)/.test(ORD));
-t('58 ordini: pannello AI anche al primo passo (prima della scelta del fornitore) e al secondo', (ORD.match(/\{aiPanel\}/g) ?? []).length === 2 && ORD.indexOf('{aiPanel}') < ORD.indexOf('<label className="fl">Fornitore</label>'));
-t('59 ordini: senza sessione login in linea (csClient), niente rimando che fa perdere l ordine in corso', /csClient\.auth\.signInWithPassword/.test(ORD) && !/aprilo dalla sezione Materie prime/.test(ORD));
+t('53 pagina: bottoni di scrittura gated da settings.write', /settings\.write && <button/.test(PAGE));
+t('54 pagina: salvataggio solo dal bottone Conferma e salva', /Conferma e salva/.test(PAGE));
+t('55 pagina: prezzo numerico validato', /\^\\d\+\(\[\.,\]\\d\+\)\?\$/.test(PAGE));
 
 // 18-11 (Gate 2 di Giovanni, B2): una persona che mat-api non conosce non scrive come Ale
 {
@@ -115,11 +99,11 @@ t('59 ordini: senza sessione login in linea (csClient), niente rimando che fa pe
   t('60 chiKey: Ale A, Bene B, Ginevra G; Giovanni o un nome sconosciuto -> vuoto, mai A',
     !!chiKeyJs && chiKeyJs('Ale') === 'A' && chiKeyJs('Bene') === 'B' && chiKeyJs('Ginevra') === 'G'
     && chiKeyJs('Giovanni') === '' && chiKeyJs('Dan') === '' && chiKeyJs('') === '', src);
-  t('61 matApi, uploadInbox e aiCompila passano da chiOFerma (profilo non ammesso = errore detto, nessuna chiamata)',
+  t('61 matApi e uploadInbox passano da chiOFerma (profilo non ammesso = errore detto, nessuna chiamata)',
     /const chiOFerma = \(chi: string\) => \{ const k = chiKey\(chi\); if \(!k\) throw new Error\(PROFILO_NON_AMMESSO\); return k; \};/.test(API)
     && /callEdge\('mat-api', \{ action, chi: chiOFerma\(chi\), \.\.\.body \}\)/.test(API)
     && /export async function uploadInbox\(file: File, chi: string\): Promise<string> \{\n  chiOFerma\(chi\);/.test(API.replace(/\r\n/g, '\n'))
-    && /callEdge\('ai-compila', \{ chi: chiOFerma\(chi\),/.test(API) && !/chi: chiKey\(chi\)/.test(API));
+    && !/chi: chiKey\(chi\)/.test(API));
 }
 
 console.log(`\n${ok} ok, ${ko} KO`);

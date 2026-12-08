@@ -76,7 +76,6 @@ export const ALL_ACTIONS: Tile[] = [
   { icon: 'count', label: 'Registra conta', tab: 'registra', param: 'count' },
   { icon: 'handshake', label: 'Movimento B2B', tab: 'registra', param: 'b2b' },
   { icon: 'store', label: 'Negozi B2B (ricerca e outreach)', tab: 'negozi' },
-  { icon: 'tag', label: 'Nuovo prodotto', tab: 'registra', param: 'product' },
   { icon: 'search', label: 'Prodotti & prezzi', tab: 'registra', param: 'catalogo' },
   { icon: 'euro', label: 'Spese', tab: 'registra', param: 'spesa' },
   { icon: 'sparkles', label: 'Pulizia dati', tab: 'registra', param: 'pulizia', badge: 'todo' },
