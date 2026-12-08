@@ -2,6 +2,7 @@ import { Fragment, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { csClient, EMAIL_TEAM_TESTO } from '../lib/csClient';
 import { fetchBehDashboard, fetchBehCanali } from '../lib/behApi';
+import { sevRank } from '../lib/api';
 import type { BehDash, BehOn, BehHealth, BehGiro, BehCanali, BehDettaglioOrdini } from '../lib/behApi';
 import AppBar from '../components/AppBar';
 import '../styles/screens/comportamento.css';
@@ -19,7 +20,6 @@ const pct1 = (a: number | null, b: number | null) => { const q = quota(a, b); re
 const fmtDay = (d: string | null) => (d ? new Date(String(d).slice(0, 10) + 'T00:00:00').toLocaleDateString('it-IT', { day: '2-digit', month: 'short' }) : 'n.d.');
 const fmtOra = (iso: string | null) => (iso ? new Date(iso).toLocaleString('it-IT', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'mai');
 const SEV_CLS: Record<string, string> = { error: 'neg', warn: 'warn', ok: 'pos' };
-const sevRank = (s: string) => (s === 'error' ? 0 : s === 'warn' ? 1 : 2);
 
 // classi delle sorgenti (beh-sync, PURE:beh-ordini), nell'ordine in cui si mostrano
 const SORGENTE: [string, string][] = [
