@@ -57,7 +57,7 @@ ok('ce-guard: soglie 25% sul mese prima e 4 mesi senza acquisti',
 
 // frontend
 ok('frontend: il drill del packaging legge la tariffa del mese e mostra il margine di prudenza',
-  /from\('v_ce_packaging_tariffa'\)/.test(API) && /fetchPackagingTariffa\(month\)/.test(CE)
+  /from\('v_ce_packaging_tariffa'\)/.test(API) && /fetchPackagingTariffa\(month(, anno)?\)/.test(CE)
   && /margine di prudenza/.test(CE) && /1 - t\.tariffa_base \/ t\.tariffa/.test(CE));
 ok('frontend: prima di luglio 2026 il testo resta quello della formula vecchia', /3,71 € × pezzi[\s\S]{0,120}fino a giugno 2026/.test(CE));
 

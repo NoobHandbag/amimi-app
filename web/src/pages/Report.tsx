@@ -9,7 +9,8 @@ import ExportBtn from '../components/ExportBtn';
 import PrintBtn from '../components/PrintBtn';
 import Icon from '../components/Icon';
 import AppBar from '../components/AppBar';
-import { nowMonth, nowYear } from '../lib/helpers';
+import { nowYear, meseInCorso, primoMeseAmimi } from '../lib/helpers';
+import AnnoChips from '../components/AnnoChips';
 import '../styles/screens/cruscotto.css';
 
 const MESI = ['', 'Gen', 'Feb', 'Mar', 'Apr', 'Mag', 'Giu', 'Lug', 'Ago', 'Set', 'Ott', 'Nov', 'Dic'];
@@ -22,9 +23,15 @@ type Inv = { codice: string; item: string | null; variant: string | null; shopif
 type Scope = 'amimi' | 'totale';
 type Row = { month: number; netto: number; lordo: number; mc1: number; mc2: number; online: number; offline: number; b2b: number };
 
-const CURRENT_MONTH = nowMonth(); // mese in corso, derivato dalla data (mai hardcoded)
+// B18a (08-12): mese di partenza del dettaglio e mesi selezionati per l'anno scelto. Per un anno passato
+// meseInCorso = 13: tutti i 12 mesi sono chiusi e selezionati.
+const detIniziale = (anno: number) => Math.max(primoMeseAmimi(anno), Math.min(12, meseInCorso(anno) - 1));
+const selIniziale = (anno: number) => new Set(Array.from({ length: Math.min(12, meseInCorso(anno)) }, (_, i) => i + 1));
 
-export default function Report({ onBack, onDetail, onAds, onVillaggio, onComportamento }: { onBack?: () => void; onDetail?: () => void; onAds?: () => void; onVillaggio?: () => void; onComportamento?: () => void }) {
+export default function Report({ onBack, onDetail, onAds, onVillaggio, onComportamento }: { onBack?: () => void; onDetail?: (anno: number) => void; onAds?: () => void; onVillaggio?: () => void; onComportamento?: () => void }) {
+  const [anno, setAnno] = useState<number>(nowYear());
+  const CURRENT_MONTH = meseInCorso(anno); // mese in corso dell'anno scelto, derivato dalla data (mai hardcoded)
+  const PRIMO = primoMeseAmimi(anno);
   const [ce, setCe] = useState<CE[]>([]);
   const [cet, setCet] = useState<CeTot[]>([]);
   const [ceTot, setCeTot] = useState<CE[]>([]);
@@ -34,21 +41,23 @@ export default function Report({ onBack, onDetail, onAds, onVillaggio, onComport
   const [reload, setReload] = useState(0);
   const [syncing, setSyncing] = useState(false);
   const [syncMsg, setSyncMsg] = useState<string | null>(null);
-  const [detailMonth, setDetailMonth] = useState(Math.max(2, CURRENT_MONTH - 1));
+  const [detailMonth, setDetailMonth] = useState(() => detIniziale(nowYear()));
   const [scope, setScope] = useState<Scope>('totale');
-  const [sel, setSel] = useState<Set<number>>(new Set(Array.from({ length: CURRENT_MONTH }, (_, i) => i + 1)));
+  const [sel, setSel] = useState<Set<number>>(() => selIniziale(nowYear()));
+  const cambiaAnno = (a: number) => { setAnno(a); setSel(selIniziale(a)); setDetailMonth(detIniziale(a)); };
 
   useEffect(() => {
     (async () => {
+      setLoading(true);
       try {
-        const a = await supabase.from('v_ce_amimi_summary').select('*').order('month');
+        const a = await supabase.from('v_ce_amimi_summary').select('*').eq('year', anno).order('month');
         const b = await supabase.from('v_inventory').select('codice,item,variant,shopify_sold,qromo_sold,b2b_venduto,retail_price,cogs');
-        const c = await fetchCeTotale();
-        const t = await supabase.from('v_ce_totale').select('*').eq('year', nowYear()).order('month');
+        const c = await fetchCeTotale(anno);
+        const t = await supabase.from('v_ce_totale').select('*').eq('year', anno).order('month');
         if (a.error) throw a.error;
         if (t.error) throw t.error;
         if (b.error) throw b.error;
-        setCe((a.data as CE[]).filter((r) => r.year === nowYear() && r.month >= 1 && r.month <= 12));
+        setCe((a.data as CE[]).filter((r) => r.year === anno && r.month >= 1 && r.month <= 12));
         setInv(b.data as Inv[]);
         setCet(c);
         setCeTot((t.data as CE[]).filter((r) => r.month >= 1 && r.month <= 12));
@@ -58,7 +67,7 @@ export default function Report({ onBack, onDetail, onAds, onVillaggio, onComport
         setLoading(false);
       }
     })();
-  }, [reload]);
+  }, [reload, anno]);
 
   // Unified monthly rows for the active scope
   const rows: Row[] = useMemo(() => {
@@ -86,7 +95,7 @@ export default function Report({ onBack, onDetail, onAds, onVillaggio, onComport
   if (loading) return <div className="screen"><AppBar title="Cruscotto" onBack={onBack} /><p className="muted center">Carico i dati…</p></div>;
   if (err) return <div className="screen"><AppBar title="Cruscotto" onBack={onBack} /><div className="card err">Errore: {err}</div></div>;
 
-  const visMonths = rows.map((r) => r.month).filter((m) => m <= CURRENT_MONTH && (scope === 'totale' || m >= 2));
+  const visMonths = rows.map((r) => r.month).filter((m) => m <= CURRENT_MONTH && (scope === 'totale' || m >= PRIMO));
   const picked = rows.filter((r) => sel.has(r.month));
   const lordo = picked.reduce((s, r) => s + r.lordo, 0);
   const netto = picked.reduce((s, r) => s + r.netto, 0);
@@ -105,7 +114,7 @@ export default function Report({ onBack, onDetail, onAds, onVillaggio, onComport
   const top = inv
     .map((p) => ({ ...p, venduto: (p.shopify_sold || 0) + (p.qromo_sold || 0) + (p.b2b_venduto || 0), margine: p.retail_price && p.cogs != null ? (p.retail_price - p.cogs) / p.retail_price : null }))
     .filter((p) => p.venduto > 0).sort((a, b) => b.venduto - a.venduto).slice(0, 12);
-  const detRows = scope === 'amimi' ? ce.filter((r) => r.month >= 2) : ceTot;
+  const detRows = scope === 'amimi' ? ce.filter((r) => r.month >= PRIMO) : ceTot;
   // il mese scelto puo' non esistere nello scope attivo (Gen in Totale, poi Amimi; gennaio dell'anno nuovo): ripiega sull'ultimo
   const dm = detRows.find((r) => r.month === detailMonth) ?? detRows[detRows.length - 1];
 
@@ -119,17 +128,18 @@ export default function Report({ onBack, onDetail, onAds, onVillaggio, onComport
       <AppBar title="Cruscotto" onBack={onBack} backLabel="Home" actions={<>
         <button type="button" className={syncing ? 'exp busy' : 'exp'} onClick={doSync} disabled={syncing} aria-label="Sincronizza Shopify" title="Sincronizza Shopify"><Icon name="recycle" size={18} /></button>
         <PrintBtn />
-        <ExportBtn name="conto_economico" rows={() => rows.map((r) => ({ mese: MESI[r.month], netto: Math.round(r.netto), lordo: Math.round(r.lordo), mc1: Math.round(r.mc1), mc2: Math.round(r.mc2), online: Math.round(r.online), offline: Math.round(r.offline), b2b: Math.round(r.b2b) }))} />
+        <ExportBtn name={`conto_economico_${anno}`} rows={() => rows.map((r) => ({ mese: MESI[r.month], netto: Math.round(r.netto), lordo: Math.round(r.lordo), mc1: Math.round(r.mc1), mc2: Math.round(r.mc2), online: Math.round(r.online), offline: Math.round(r.offline), b2b: Math.round(r.b2b) }))} />
       </>} />
       <p className="note appbar-st" role="status">{syncing ? 'Sincronizzo…' : syncMsg}</p>
 
       <div className="ctrlbar">
+        <AnnoChips anno={anno} setAnno={cambiaAnno} />
         <div className="ds-seg">
           <button type="button" className={scope === 'amimi' ? 'on' : ''} onClick={() => setScope('amimi')}>Amimì</button>
           <button type="button" className={scope === 'totale' ? 'on' : ''} onClick={() => setScope('totale')}>Totale</button>
         </div>
         <div className="chips">
-          <button type="button" className={`ds-fp ${allOn ? 'on' : ''}`} onClick={() => setSel(new Set(allOn ? [CURRENT_MONTH] : visMonths))}>Tutti</button>
+          <button type="button" className={`ds-fp ${allOn ? 'on' : ''}`} onClick={() => setSel(new Set(allOn ? [Math.min(12, CURRENT_MONTH)] : visMonths))}>Tutti</button>
           {visMonths.map((m) => (
             <button key={m} type="button" className={`ds-fp ${sel.has(m) ? 'on' : ''}`} onClick={() => toggle(m)}>{MESI[m]}</button>
           ))}
@@ -193,7 +203,7 @@ export default function Report({ onBack, onDetail, onAds, onVillaggio, onComport
       <section className="card">
         <div className="dethead">
           <h2>Conto economico mensile</h2>
-          {onDetail && <button className="ds-btn secondary sm" type="button" onClick={onDetail}>Vedi dettaglio<Icon name="chevron" size={16} /></button>}
+          {onDetail && <button className="ds-btn secondary sm" type="button" onClick={() => onDetail(anno)}>Vedi dettaglio<Icon name="chevron" size={16} /></button>}
         </div>
         <div className="tablewrap">
           <table className="sortable">
@@ -205,7 +215,7 @@ export default function Report({ onBack, onDetail, onAds, onVillaggio, onComport
             </tr></thead>
             <tbody>
               {/* la % su netto sta sotto l'importo (erano le colonne MC1% e MC2%); MC1 e' rosso solo se negativo, MC2 (utile) e' l'esito */}
-              {(ceSort.sorted as unknown as Row[]).filter((r) => scope === 'totale' || r.month >= 2).map((r) => (
+              {(ceSort.sorted as unknown as Row[]).filter((r) => scope === 'totale' || r.month >= PRIMO).map((r) => (
                 <tr key={r.month} className={sel.has(r.month) ? '' : 'dim'}>
                   <td className="l">{MESI[r.month]}{r.month === CURRENT_MONTH ? ' *' : ''}</td>
                   <td>{eur(r.netto)}</td>
@@ -293,7 +303,7 @@ export default function Report({ onBack, onDetail, onAds, onVillaggio, onComport
         </section>
       )}
       <AdsSwapCard onAds={onAds} />
-      <ScontiCard />
+      <ScontiCard anno={anno} />
       <DealCalc />
     </div>
   );
@@ -302,10 +312,10 @@ export default function Report({ onBack, onDetail, onAds, onVillaggio, onComport
 /* Sconti e fasce ordine (audit 06-09): 305 ordini su 721 nel 2026 avevano un codice e nessuna schermata
    lo diceva. Per codice: ordini, netto, sconto, margine (v_sconti_codici su v_margine_ordine). Le fasce
    sul lordo ordine servono a soglia spedizione gratis e bundle. */
-function ScontiCard() {
+function ScontiCard({ anno }: { anno: number }) {
   const [sc, setSc] = useState<Sconto[] | null>(null);
   const [ord, setOrd] = useState<MargOrdine[] | null>(null);
-  useEffect(() => { fetchSconti().then(setSc).catch(() => setSc([])); fetchMargineOrdini().then(setOrd).catch(() => setOrd([])); }, []);
+  useEffect(() => { fetchSconti(anno).then(setSc).catch(() => setSc([])); fetchMargineOrdini(anno).then(setOrd).catch(() => setOrd([])); }, [anno]);
   if (!sc || !ord || !ord.length) return null;
   const byCode = new Map<string, { ordini: number; netto: number; sconto: number; margine: number }>();
   sc.forEach((r) => {
@@ -323,7 +333,7 @@ function ScontiCard() {
   const maxF = Math.max(1, ...counts.map(([, n]) => n));
   return (
     <section className="card">
-      <h2>Sconti e fasce ordine · {nowYear()}</h2>
+      <h2>Sconti e fasce ordine · {anno}</h2>
       <p className="note">{conSconto} ordini su {tot} con uno sconto ({pct(conSconto / tot)}). Margine = contribuzione dopo COGS, commissioni, packaging e rimborsi.</p>
       {codes.length > 0 && (
         <div className="tablewrap"><table className="sortable">
