@@ -33,6 +33,10 @@
 // v32 (2026-12-07, migr 0224): modulo storico, due azioni nuove e additive. `clienti_storico_load` (clienti del vecchio
 // store ami-milano.com, email solo in hash) e `ce_storico_load` (CE consuntivo per mese e voce fino al 2025): dry_run
 // default, tutto o niente, upsert sulla chiave naturale, change_log senza hash. Validazione pura in ./lib.ts.
+//
+// v34 (2026-12-08, audit B9): `expenses_bulk` legge solo le spese nelle date del carico (non piu' tutta la tabella,
+// troncata a 1.000 righe), rifiuta con 409 un carico la cui maggioranza e' gia' presente salvo `consenti_duplicati:
+// true`, e segnala in `avviso` un change_log non scritto. dry_run resta il default. Blocco PURE:expenses-bulk.
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 import { utenteTeam } from '../_shared/accesso.ts';
 import { num, isoDate, todayRome, ymFromIso, tok, cnorm, VALID_CATEGORIE, validaClienteStorico, validaCeStorico } from './lib.ts';
@@ -58,6 +62,30 @@ const retryOnce = async <T extends { error: unknown }>(fn: () => PromiseLike<T>)
 // 2026-09-13 (sweep incidente doppioni): lettura fallita = guardia a vuoto. Le guardie condivise (closedMonth,
 // arriviOggiAltrove) lanciano questo errore e Deno.serve lo traduce in 503 fail-closed: i siti di chiamata non cambiano.
 class GuardReadError extends Error {}
+
+// ==== PURE:expenses-bulk BEGIN ====
+// v34 (B9): la logica pura del dedup di expenses_bulk, ritagliata e provata da tests/write_api_expenses_bulk.mjs.
+// Tetto di righe di PostgREST (supabase/config.toml max_rows): una lettura che lo raggiunge puo' essere troncata
+// senza errore (Regola 20 b), quindi il dedup la tratta come non valutabile.
+const EXPENSES_LETTURA_MAX = 1000;
+// confronto descrizioni: minuscole, accenti piegati, ogni non-alfanumerico -> spazio
+const dnormSpesa = (s: unknown) => String(s ?? '').toLowerCase().normalize('NFD').replace(/\p{M}/gu, '')
+  .replace(/[^a-z0-9]+/g, ' ').trim();
+// le date (ISO, gia' validate) del carico, senza doppioni: la lettura del dedup si limita a quelle
+const dateDelCarico = (isos: (string | null)[]) => [...new Set(isos.filter((d): d is string => !!d))].sort();
+// chiave naturale: stessa data + stesso importo + descrizione normalizzata uguale o contenuta l'una nell'altra.
+// Regola volutamente prevedibile: nessuna soglia di similarita'.
+type SpesaEsistente = { id: unknown; date_paid: unknown; costo: unknown; operazione: unknown };
+const trovaDuplicato = (exist: SpesaEsistente[], iso: string, costo: number, descrizione: string) => {
+  const dn = dnormSpesa(descrizione);
+  return exist.find((e) => e.date_paid === iso && Math.abs(Number(e.costo) - costo) < 0.005
+    && (() => { const en = dnormSpesa(e.operazione); return en === dn || en.includes(dn) || dn.includes(en); })());
+};
+// carico in gran parte gia' presente (stesso file rimandato): piu' della meta' delle righe valide ha un doppione
+const maggioranzaDuplicati = (valide: number, duplicati: number) => valide > 0 && duplicati * 2 > valide;
+// override esplicito a livello di carico, solo il booleano true (come force)
+const consentiDuplicati = (raw: unknown) => raw === true;
+// ==== PURE:expenses-bulk END ====
 
 async function sha256hex(s: string): Promise<string> {
   const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
@@ -915,9 +943,7 @@ async function handle(req: Request): Promise<Response> {
     // EVENTI e' una categoria vera (riga `eventi` in entrambi i CE); la colonna generata categoria_valid NON si
     // scrive (Regola 14): si valida l'input.
     const VALID = VALID_CATEGORIE;
-    // confronto descrizioni per il dedup: minuscole, accenti piegati, ogni non-alfanumerico -> spazio
-    const dnorm = (s: unknown) => String(s ?? '').toLowerCase().normalize('NFD').replace(/\p{M}/gu, '')
-      .replace(/[^a-z0-9]+/g, ' ').trim();
+    const consenti = consentiDuplicati(b.consenti_duplicati ?? payload.consenti_duplicati);
 
     // mesi chiusi e spese esistenti: una lettura sola per tutto il carico, non una per riga
     // 2026-09-13 (sweep incidente doppioni): lettura fallita = closedSet vuoto = spese approvate in mesi chiusi;
@@ -925,8 +951,16 @@ async function handle(req: Request): Promise<Response> {
     const { data: snaps, error: sne } = await retryOnce(() => sb.from('ce_snapshots').select('year, month'));
     if (sne) return json({ error: `guardia mesi chiusi non valutabile (ce_snapshots non leggibile: ${sne.message}): carico rifiutato, riprova` }, 503);
     const closedSet = new Set((snaps ?? []).map((s) => `${s.year}-${s.month}`));
-    const { data: exist, error: exe } = await retryOnce(() => sb.from('expenses').select('id, year, month, date_paid, costo, operazione'));
-    if (exe) return json({ error: `dedup non valutabile (expenses non leggibile: ${exe.message}): carico rifiutato, riprova` }, 502);
+    // v34 (B9): solo le spese nelle date del carico (prima l'intera tabella, che PostgREST tronca a 1.000 righe
+    // in silenzio). Il dedup confronta solo date uguali, quindi il filtro non cambia il risultato.
+    const dateCarico = dateDelCarico(rowsIn.map((r) => isoDate(String(r.data ?? r.date_paid ?? '').trim())));
+    let exist: SpesaEsistente[] = [];
+    if (dateCarico.length) {
+      const { data: ex, error: exe } = await retryOnce(() => sb.from('expenses').select('id, date_paid, costo, operazione').in('date_paid', dateCarico));
+      if (exe) return json({ error: `dedup non valutabile (expenses non leggibile: ${exe.message}): carico rifiutato, riprova` }, 502);
+      exist = (ex ?? []) as SpesaEsistente[];
+      if (exist.length >= EXPENSES_LETTURA_MAX) return json({ error: `dedup non valutabile (${exist.length} spese nelle date del carico, lettura forse troncata): carico rifiutato, dividilo` }, 503);
+    }
 
     type Esito = { i: number; esito: 'inserita' | 'valida' | 'respinta'; descrizione?: string; motivo?: string; duplicato?: string; id?: string };
     const esiti: Esito[] = [];
@@ -962,11 +996,9 @@ async function handle(req: Request): Promise<Response> {
         return push('respinta', { motivo: `mese ${month}/${year} CHIUSO (ce_snapshots): passa force_closed_month:true su questa riga per scrivere comunque` });
       }
 
-      // dedup: SEGNALA, non blocca. Stessa data + stesso importo + descrizione normalizzata uguale
-      // o contenuta l'una nell'altra. Regola volutamente prevedibile: nessuna soglia di similarita'.
-      const dn = dnorm(descrizione);
-      const dup = (exist ?? []).find((e) => e.date_paid === iso && Math.abs(Number(e.costo) - costo) < 0.005
-        && (() => { const en = dnorm(e.operazione); return en === dn || en.includes(dn) || dn.includes(en); })());
+      // dedup per riga: SEGNALA, non blocca (le commissioni bancarie uguali nello stesso giorno sono vere).
+      // Il blocco e' sul carico intero, sotto (maggioranzaDuplicati).
+      const dup = trovaDuplicato(exist, iso, costo, descrizione);
 
       const row = {
         year, month, date_reported: iso, date_paid: iso,
@@ -989,8 +1021,20 @@ async function handle(req: Request): Promise<Response> {
       inserite: 0,
     };
 
-    if (dryRun) return json({ ok: true, dry_run: true, totali, righe: esiti });
+    const maggioranza = maggioranzaDuplicati(totali.valide, totali.duplicati);
+    if (dryRun) return json({ ok: true, dry_run: true, totali, righe: esiti, duplicati_maggioranza: maggioranza });
 
+    // v34 (B9): lo stesso carico mandato due volte (retry dopo un timeout, due sessioni) raddoppiava un mese di
+    // costi nel CE. Se la maggioranza delle righe valide ha gia' un doppione si rifiuta tutto, salvo override.
+    if (maggioranza && !consenti) {
+      return json({
+        error: `carico rifiutato: ${totali.duplicati} righe valide su ${totali.valide} sono gia' presenti (stessa data, importo e descrizione). Se e' voluto, rimanda con consenti_duplicati: true`,
+        dry_run: false, duplicati_maggioranza: true, totali,
+        duplicati: esiti.filter((e) => e.duplicato).map((e) => ({ i: e.i, duplicato: e.duplicato })),
+      }, 409);
+    }
+
+    let avviso: string | undefined;
     if (daInserire.length) {
       const { data: ins, error } = await sb.from('expenses').insert(daInserire.map((x) => x.row)).select();
       if (error) return json({ error: error.message, dry_run: false, totali, righe: esiti }, 400);
@@ -1002,11 +1046,13 @@ async function handle(req: Request): Promise<Response> {
         if (e && rec.operazione === src.row.operazione) { e.esito = 'inserita'; e.id = String(rec.id); }
       });
       totali.inserite = esiti.filter((e) => e.esito === 'inserita').length;
-      await sb.from('change_log').insert((ins ?? []).map((rec) => ({
+      // le spese sono gia' scritte: un log fallito non le annulla, ma non resta muto
+      const { error: lge } = await sb.from('change_log').insert((ins ?? []).map((rec) => ({
         tbl: 'expenses', row_id: String(rec.id), op: 'expenses_bulk', after: rec, chi: chi || null, source: 'write-api',
       })));
+      if (lge) avviso = `spese inserite ma change_log non scritto (${lge.message}): manca la traccia di questo carico`;
     }
-    return json({ ok: true, dry_run: false, totali, righe: esiti });
+    return json({ ok: true, dry_run: false, totali, righe: esiti, ...(avviso ? { avviso } : {}) });
   }
 
   // --- SECOND FLOW: reassign a sale to the real product (inventory follows automatically) ---
