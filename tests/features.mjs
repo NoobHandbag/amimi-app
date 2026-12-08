@@ -12,6 +12,8 @@ const get = async (q) => (await fetch(REST + q, { headers: H })).json();
 let pass = 0, fail = 0; const fails = [];
 const ok = (c, m) => { c ? pass++ : (fail++, fails.push(m)); console.log((c ? 'PASS ' : 'FAIL ') + m); };
 const near = (a, b, t = 0.02) => Math.abs(a - b) <= t;
+// anno in corso a Roma (audit app B18b): gli invarianti del CE guardano anche l'anno prima, a gennaio ancora aperto
+const ANNO = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Rome', year: 'numeric' }).format(new Date()));
 
 console.log('\n===== Pricing helper (pure logic) =====');
 for (const [cogs, margin] of [[20, 0.62], [40, 0.62], [15, 0.7], [50, 0.55]]) {
@@ -120,11 +122,11 @@ console.log('\n===== COMPENSO SOCI nel CE (migr 0154) =====');
     .reduce((s, a) => s + Number(a.aliquota), 0);
   ok(acc.length >= 1, `ce_compensi_soci leggibile con la chiave pubblica (${acc.length} accordi)`);
   for (const view of ['v_ce_amimi_summary', 'v_ce_totale', 'v_ce_totale_summary']) {
-    const rows = arr(await get(`/${view}?year=eq.2026&select=month,omni_netto,cogs,packaging,commissioni,logistica_var,resi,compenso_soci,base_compenso_soci,mc1,mc2,salari,tasse,logistica_mag,opex,eventi,marketing`));
+    const rows = arr(await get(`/${view}?year=in.(${ANNO - 1},${ANNO})&select=year,month,omni_netto,cogs,packaging,commissioni,logistica_var,resi,compenso_soci,base_compenso_soci,mc1,mc2,salari,tasse,logistica_mag,opex,eventi,marketing`));
     const N = (x) => Number(x) || 0;
     const badMc1 = rows.filter((r) => !near(N(r.omni_netto) + N(r.cogs) + N(r.packaging) + N(r.commissioni) + N(r.logistica_var) + N(r.resi) + N(r.compenso_soci), N(r.mc1)));
     const badMc2 = rows.filter((r) => !near(N(r.mc1) + N(r.salari) + N(r.tasse) + N(r.logistica_mag) + N(r.opex) + N(r.eventi) + N(r.marketing), N(r.mc2)));
-    const badComp = rows.filter((r) => N(r.compenso_soci) > 0 || !near(N(r.compenso_soci), -aliq(2026, r.month) * N(r.base_compenso_soci), 0.01));
+    const badComp = rows.filter((r) => N(r.compenso_soci) > 0 || !near(N(r.compenso_soci), -aliq(r.year, r.month) * N(r.base_compenso_soci), 0.01));
     ok(rows.length > 0 && badMc1.length === 0 && badMc2.length === 0,
       `${view}: MC1 = netto + variabili + compenso soci, MC2 = MC1 + fissi, su ${rows.length} mesi (KO mc1 ${badMc1.map((r) => r.month)}, mc2 ${badMc2.map((r) => r.month)})`);
     ok(rows.length > 0 && badComp.length === 0, `${view}: compenso_soci = -aliquota x base e mai positivo (KO mesi ${badComp.map((r) => r.month)})`);
