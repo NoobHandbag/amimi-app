@@ -72,7 +72,7 @@ const MARKERS = {
     "if (ce) cascata_fallita[t] = ce.message;",
     "const { data: exRow, error: exe } = await retryOnce(() => sb.from('expenses').select('year, month, status, categoria').eq('id', id).maybeSingle());",
     "if (exe) return json({ error: `spesa non leggibile (${exe.message}): approvazione rifiutata, riprova` }, 503);",
-    "const { data: exist, error: exe } = await retryOnce(() => sb.from('expenses').select('id, year, month, date_paid, costo, operazione'));",
+    "const { data: ex, error: exe } = await retryOnce(() => sb.from('expenses').select('id, date_paid, costo, operazione').in('date_paid', dateCarico));",
     "const { data: np, error: npe } = await retryOnce(() => sb.from('products').select('cogs, item, variant').eq('codice_norm', nc).maybeSingle());",
     "const { data: adjs, error: ae } = await sb.from('stock_adjustments').delete().eq('return_id', rid).select('id');",
     "if (ae) return json({ error: `aggiustamenti del sostituto NON revertiti",
