@@ -71,16 +71,11 @@ jobs:
       - name: loyalty-page generata dalla sorgente (quest audit Premia 2026-09-21, finding T25)
         shell: bash
         run: node supabase/functions/loyalty-page/build.mjs --check
-      - name: Suite sul sorgente (cs_*, guardie shopify-sync, letture controllate, colori del tema, materie prime, domini del team, Paillettes, notifiche, comportamento utenti, card Ads e serie mensile Ads, recensioni sul sito, watchdog esterno, app Shopify della chat, eco dello spike della chat, chat-api, migrazioni della chat, chat-staff e chat-send, pezzi fermi non in vendita, letture a pagine oltre le 1.000 righe, storico del vecchio store)
+      # Dal 08-12 (audit 2026-12, B1) nessun elenco a mano: tests/run.mjs gira ogni tests/*.mjs tranne gli ESCLUSI
+      # (ognuno con motivo e data), in sequenza, con output intero, riepilogo ed exit 1 se una suite e' rossa.
+      - name: Suite offline (tests/run.mjs, tutti i tests/*.mjs tranne gli esclusi motivati)
         shell: bash
-        run: |
-          set -eo pipefail
-          fail=0
-          for t in tests/cs_*.mjs tests/shopify_sync_guardie.mjs tests/letture_controllate_guardie.mjs tests/write_api_num.mjs tests/date_roma.mjs tests/write_api_guardie.mjs tests/autopush_decision.mjs tests/loyalty_guardie.mjs tests/ads_sync_guardie.mjs tests/ads_swap_guardie.mjs tests/ads_mensile_guardie.mjs tests/lead_outreach_guardie.mjs tests/arrivo_adesso.mjs tests/snapshot_drive_mensile.mjs tests/ce_compenso_soci.mjs tests/tema_colori_guardie.mjs tests/mat_guardie.mjs tests/dominio_team.mjs tests/villaggio_paillettes.mjs tests/paillettes_guardie.mjs tests/push_core.mjs tests/push_sw.mjs tests/push_eventi_core.mjs tests/beh_guardie.mjs tests/ugc_publish_core.mjs tests/watchdog_guardie.mjs tests/chat_widget_guardie.mjs tests/chat_api_eco.mjs tests/chat_api.mjs tests/chat_guardie.mjs tests/chat_staff_send.mjs tests/stock_fermo_guardie.mjs tests/sale_swap_guardie.mjs tests/packaging_tariffa.mjs tests/tema_caso44_guardie.mjs tests/letture_pagine_guardie.mjs tests/storico_guardie.mjs tests/anno_2027_guardie.mjs tests/chiave_anthropic_guardie.mjs; do
-            echo "== $t"
-            node "$t" || { echo "::error::suite KO: $t"; fail=1; }
-          done
-          exit $fail
+        run: node tests/run.mjs
       - name: Build del frontend (tsc -b + vite) e lint
         shell: bash
         working-directory: web
