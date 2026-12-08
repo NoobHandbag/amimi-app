@@ -81,7 +81,7 @@ const trovaDuplicato = (exist: SpesaEsistente[], iso: string, costo: number, des
   return exist.find((e) => e.date_paid === iso && Math.abs(Number(e.costo) - costo) < 0.005
     && (() => { const en = dnormSpesa(e.operazione); return en === dn || en.includes(dn) || dn.includes(en); })());
 };
-// carico in gran parte gia' presente (stesso file rimandato): piu' della meta' delle righe valide ha un doppione
+// carico in gran parte gia' presente (file rimandato dopo che il primo invio e' stato scritto): piu' della meta' delle righe valide ha un doppione
 const maggioranzaDuplicati = (valide: number, duplicati: number) => valide > 0 && duplicati * 2 > valide;
 // override esplicito a livello di carico, solo il booleano true (come force)
 const consentiDuplicati = (raw: unknown) => raw === true;
@@ -1024,11 +1024,13 @@ async function handle(req: Request): Promise<Response> {
     const maggioranza = maggioranzaDuplicati(totali.valide, totali.duplicati);
     if (dryRun) return json({ ok: true, dry_run: true, totali, righe: esiti, duplicati_maggioranza: maggioranza });
 
-    // v34 (B9): lo stesso carico mandato due volte (retry dopo un timeout, due sessioni) raddoppiava un mese di
-    // costi nel CE. Se la maggioranza delle righe valide ha gia' un doppione si rifiuta tutto, salvo override.
+    // v34 (B9): un carico rimandato dopo che il primo invio e' gia' stato scritto raddoppiava un mese di costi nel
+    // CE. Se la maggioranza delle righe valide ha gia' un doppione si rifiuta tutto, salvo override. Non copre due
+    // invii contemporanei ne' i doppioni dentro lo stesso carico. L'override inserisce TUTTE le righe valide, doppioni
+    // compresi: per questo il messaggio chiede prima di togliere le righe di `duplicati`.
     if (maggioranza && !consenti) {
       return json({
-        error: `carico rifiutato: ${totali.duplicati} righe valide su ${totali.valide} sono gia' presenti (stessa data, importo e descrizione). Se e' voluto, rimanda con consenti_duplicati: true`,
+        error: `carico rifiutato: ${totali.duplicati} righe valide su ${totali.valide} sono gia' presenti (stessa data, importo e descrizione). Togli dal carico le righe elencate in duplicati (indice i) e rimanda solo le altre. Usa consenti_duplicati: true solo se quelle righe sono spese vere ripetute: l'override le inserisce tutte, doppioni compresi`,
         dry_run: false, duplicati_maggioranza: true, totali,
         duplicati: esiti.filter((e) => e.duplicato).map((e) => ({ i: e.i, duplicato: e.duplicato })),
       }, 409);

@@ -61,7 +61,8 @@ const S = i0 < 0 ? '' : W.slice(i0, W.indexOf("if (action === 'sale_correct')", 
 t('20 il blocco esiste', S.length > 0);
 t('21 dry_run resta il default (scrive solo con false o "false")', /const dryRun = !\(dryRaw === false \|\| dryRaw === 'false'\);/.test(S));
 t('22 la lettura del dedup e\' filtrata sulle date del carico', /from\('expenses'\)\.select\('id, date_paid, costo, operazione'\)\.in\('date_paid', dateCarico\)/.test(S));
-t('23 nessuna lettura di expenses senza filtro', !/from\('expenses'\)\.select\([^)]*\)\)/.test(S));
+const lettureExp = S.split('\n').filter((l) => l.includes("from('expenses').select("));
+t('23 ogni lettura di expenses nel blocco e\' filtrata (.in o .eq sulla stessa riga)', lettureExp.length > 0 && lettureExp.every((l) => /from\('expenses'\)\.select\([^)]*\)\.(in|eq)\(/.test(l)), lettureExp);
 t('24 lettura con errore controllato e ritentativo (Regola 20 a)', /retryOnce\(\(\) => sb\.from\('expenses'\)/.test(S) && /if \(exe\) return json\(/.test(S));
 t('25 lettura al tetto di righe = carico rifiutato, mai un dedup cieco', /if \(exist\.length >= EXPENSES_LETTURA_MAX\) return json\(/.test(S));
 t('26 il dedup per riga usa la funzione pura', /const dup = trovaDuplicato\(exist, iso, costo, descrizione\);/.test(S));
@@ -73,6 +74,13 @@ t('28 il 409 non porta descrizioni: solo indici e id dei doppioni', /duplicati: 
 t('29 consenti_duplicati letto dal corpo o dal payload', /consentiDuplicati\(b\.consenti_duplicati \?\? payload\.consenti_duplicati\)/.test(S));
 t('30 change_log fallito -> avviso nella risposta', /const \{ error: lge \} = await sb\.from\('change_log'\)\.insert\(/.test(S) && /if \(lge\) avviso = /.test(S) && /\.\.\.\(avviso \? \{ avviso \} : \{\}\)/.test(S));
 t('31 nessun dnorm locale rimasto nel blocco', !/const dnorm = /.test(S));
+// Gate 2 (B): l'override inserisce anche i doppioni, quindi il 409 deve indicare PRIMA di togliere le righe di
+// `duplicati` e solo dopo l'override; chi legge il messaggio alla lettera (un agente) non deve finire sull'override.
+const err409 = (S.slice(i409).match(/error: `([^`]*)`/) || [])[1] || '';
+const iTogli = err409.search(/[Tt]ogli dal carico le righe elencate in duplicati/);
+const iOverride = err409.indexOf('consenti_duplicati');
+t('32 il 409 chiede di togliere le righe di duplicati prima di nominare consenti_duplicati', iTogli >= 0 && iOverride > iTogli, err409);
+t('33 il 409 avverte che l\'override inserisce anche i doppioni', /doppioni compresi/.test(err409), err409);
 
 console.log(`\n${ok} ok, ${ko} KO`);
 process.exit(ko ? 1 : 0);
