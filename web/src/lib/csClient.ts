@@ -17,7 +17,7 @@ export const csClient = createClient(url, key, {
 });
 
 /** Intestazione Authorization col token dell'utente loggato, per le edge che accettano il login del team (write-api,
- *  shopify-*, ads-sync, ask-data, assistant, activity-digest, cs-sync). Vuota senza sessione: la edge risponde 401. */
+ *  shopify-*, ads-sync, ask-data, assistant, cs-sync). Vuota senza sessione: la edge risponde 401. */
 export async function authHeaders(): Promise<Record<string, string>> {
   const { data } = await csClient.auth.getSession();
   const t = data.session?.access_token;

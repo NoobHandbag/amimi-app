@@ -48,8 +48,7 @@ console.log('\n== Edge dirette (senza App Proxy: la firma manca o e\' falsa) =='
   t('6b loyalty-page?v=2 -> la pagina nuova, senza parametro quella di prima', p2.status === 200 && /I tuoi punti Mimì/.test(p2.text) && p2.text.endsWith('{% endraw %}') && /stampsForReward/.test(p.text) && !/stampsForReward/.test(p2.text), String(p2.status));
   const o = await get(EDGE + '/loyalty-orders', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
   t('7  loyalty-orders senza PIN -> 401 PIN errato (v3, T2: stessa posta delle altre edge del cron)', o.status === 401 && o.json?.error === 'PIN errato', o.status + ' ' + o.text.slice(0, 80));
-  const g = await get(EDGE + '/loyalty-proxy-smoke');
-  t('8  il clone smoke resta uno stub 410', g.status === 410, String(g.status));
+  // 8 tolto l'08-12-2026: la edge loyalty-proxy-smoke (stub 410 senza sorgente) e' stata cancellata.
 }
 
 console.log('\n' + ok + ' ok, ' + ko + ' KO');

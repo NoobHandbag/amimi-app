@@ -1,7 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
 import SupplierOrderForm from '../components/SupplierOrderForm';
-import FoglioOrdine from '../components/FoglioOrdine';
-import { fetchMatSettings } from '../lib/matApi';
 import { fetchOrdiniGruppi, oggi, setArrival, deleteOrder, aggiornaRigaOrdine } from '../lib/api';
 import type { OrdGruppo, OrdLine, RigaOrdineModifica } from '../lib/api';
 import ExportBtn from '../components/ExportBtn';
@@ -278,10 +276,6 @@ export default function Ordini({ pin, chi, initial, onMateriali }: { pin: string
   const [addCodice, setAddCodice] = useState<string | undefined>((initial ?? '').startsWith('new:') ? initial!.slice(4) : undefined);
   const [forn, setForn] = useState<string | null>(initial && !isNew ? initial : null);
   const [addForn, setAddForn] = useState<string | undefined>(undefined);
-  // ordine da foglio scritto a mano (04-10): stesso flag della compilazione AI
-  const [foglio, setFoglio] = useState(false);
-  const [aiOn, setAiOn] = useState(false);
-  useEffect(() => { fetchMatSettings().then((s) => setAiOn(s.ai)).catch(() => {}); }, []);
   const [err, setErr] = useState<string | null>(null);
   const load = () => { fetchOrdiniGruppi().then(setGrp).catch((e) => setErr(e.message)); };
   useEffect(load, []);
@@ -332,12 +326,6 @@ export default function Ordini({ pin, chi, initial, onMateriali }: { pin: string
     </div>
   );
 
-  if (foglio) return (
-    <div className="screen scr-ordini">
-      <FoglioOrdine pin={pin} chi={chi} onCancel={() => setFoglio(false)} onDone={() => { setFoglio(false); load(); }} />
-    </div>
-  );
-
   if (forn) {
     const sup = byForn.find((s) => s.fornitore === forn);
     if (sup) return <SupplierDetail sup={sup} pin={pin} chi={chi} onBack={() => setForn(null)} onAdd={() => { setAddForn(forn ?? undefined); setAdding(true); }} reload={load} openByCodice={openByCodice} />;
@@ -367,7 +355,6 @@ export default function Ordini({ pin, chi, initial, onMateriali }: { pin: string
         </div>
       )}
       <button className="ds-btn primary full" onClick={() => setAdding(true)}><Icon name="plus" size={17} /> Nuovo ordine fornitore</button>
-      {aiOn && <button className="ds-btn secondary full" onClick={() => setFoglio(true)}><Icon name="sparkles" size={17} /> Ordine da foglio (foto)</button>}
       {byForn.length === 0 && <div className="card muted center">Nessun ordine. Tocca “Nuovo ordine fornitore”.</div>}
       {byForn.length > 0 && (
         <div className="ds-group">

@@ -36,3 +36,7 @@ db-backup/
 etl/push.mjs
 audits/
 __pycache__/
+
+# repo PUBBLICO: niente fogli Excel ne' la cartella audit/ (08-12-2026: riferimento pre-cutover tolto da HEAD)
+*.xlsx
+audit/

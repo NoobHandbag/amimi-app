@@ -35,7 +35,7 @@ const sevDot = (s: string) => ({ '--sev': sevColor(s) }) as CSSProperties;
 const EDGE_FUNCTIONS: { slug: string; v: number }[] = [
   { slug: 'write-api', v: 16 }, { slug: 'shopify-stock', v: 10 }, { slug: 'qromo-webhook', v: 5 },
   { slug: 'shopify-sync', v: 5 }, { slug: 'ask-data', v: 4 }, { slug: 'mcp', v: 4 },
-  { slug: 'etl-load', v: 4 }, { slug: 'ce-guard', v: 2 },
+  { slug: 'ce-guard', v: 2 },
 ];
 
 type Persona = 'Ginevra' | 'Benedetta' | 'Dan';
@@ -90,7 +90,7 @@ function DKpi({ id, open, setOpen, value, label, cur, prev, goodUp = true, sub, 
   );
 }
 
-export default function Salute({ onBack, chi, go, pin }: { onBack?: () => void; chi?: string; go?: Go; pin?: string }) {
+export default function Salute({ onBack, chi, go }: { onBack?: () => void; chi?: string; go?: Go; pin?: string }) {
   const [m, setM] = useState<Movimenti | null>(null);
   const [speseReview, setSpeseReview] = useState(0);
   const [flags, setFlags] = useState<OpsFlags | null>(null);
@@ -424,7 +424,7 @@ export default function Salute({ onBack, chi, go, pin }: { onBack?: () => void; 
       </section>
 
       {/* Attività recente: feed "chi ha fatto cosa quando" dal change_log (§6) */}
-      <ActivityFeed pin={pin} />
+      <ActivityFeed />
     </div>
   );
 }

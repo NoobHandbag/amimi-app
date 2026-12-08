@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { pushBack, popBack } from '../lib/backnav';
 import CountForm from '../components/CountForm';
-import NewProductForm from '../components/NewProductForm';
 import GiftForm from '../components/GiftForm';
 import B2BForm from '../components/B2BForm';
 import ReturnForm from '../components/ReturnForm';
@@ -18,7 +17,7 @@ import '../styles/screens/registra.css';
 const SEE_ALL: Record<string, { key: string; label: string }> = {
   gift: { key: 'regali', label: 'Vedi tutti i regali' }, reso: { key: 'resi', label: 'Vedi tutti i resi' },
   b2b: { key: 'b2b', label: 'Vedi tutti i movimenti B2B' }, count: { key: 'conte', label: 'Vedi tutte le conte' },
-  product: { key: 'prodotti', label: 'Vedi tutti i prodotti' }, spesa: { key: 'spese', label: 'Vedi tutte le spese' },
+  spesa: { key: 'spese', label: 'Vedi tutte le spese' },
   catalogo: { key: 'prodotti', label: 'Vedi tutti i prodotti' },
 };
 
@@ -28,7 +27,6 @@ const TIPI = [
   { k: 'reso', icon: 'return', label: 'Reso / Cambio', desc: 'Parti dalla vendita, poi correggi o rimborsa' },
   { k: 'gift', icon: 'gift', label: 'Regalo / Vendita manuale', desc: 'Regalo, o vendita offline fuori Qromo' },
   { k: 'b2b', icon: 'handshake', label: 'Movimento B2B', desc: 'Conto vendita o ingrosso' },
-  { k: 'product', icon: 'tag', label: 'Nuovo prodotto', desc: 'Crea un nuovo articolo' },
   { k: 'catalogo', icon: 'search', label: 'Prodotti & prezzi', desc: 'Cerca un prodotto: modifica prezzo, COGS e scheda' },
   { k: 'spesa', icon: 'euro', label: 'Spese', desc: 'Proponi e approva spese' },
   { k: 'pulizia', icon: 'sparkles', label: 'Pulizia dati', desc: 'Completa modello, prezzo e foto' },
@@ -78,7 +76,6 @@ export default function Ingest({ pin, chi, initial }: {
       ) : (
         <>
           {sel === 'count' && <CountForm pin={pin} chi={chi} initialCodice={arg} />}
-          {sel === 'product' && <NewProductForm pin={pin} chi={chi} />}
           {sel === 'gift' && <GiftForm pin={pin} chi={chi} />}
           {sel === 'b2b' && <B2BForm pin={pin} chi={chi} initialNegozio={arg} />}
           {sel === 'reso' && <ReturnForm pin={pin} chi={chi} />}

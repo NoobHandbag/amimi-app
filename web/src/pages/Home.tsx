@@ -16,7 +16,7 @@ const eur = (n: number) => new Intl.NumberFormat('it-IT', { style: 'currency', c
 const tileTint = (kind: 'q' | 'm', i: number): [string, string] => (kind === 'q' && i === 0 ? ['--interactive', '--surface'] : ['--surface-alt', '--ink']);
 const keyOf = (t: Tile) => `${t.tab}:${t.param ?? ''}`;
 // azioni "di gestione" (mockup: Prodotti, Reso, B2B, Salute...) per il tier centrale
-const GEST = new Set(['registra:catalogo', 'registra:product', 'registra:reso', 'registra:b2b', 'salute:', 'registra:pubblica']);
+const GEST = new Set(['registra:catalogo', 'registra:reso', 'registra:b2b', 'salute:', 'registra:pubblica']);
 // Notifiche native (17-10): voce per tutte le persona, solo a flag push_enabled acceso. Sta fra le azioni e non fra le
 // tile delle persona: si usa una volta per telefono, e se l'iscrizione si perde ci riporta l'avviso di PushKeeper. Non
 // e' in GEST, quindi cade in "Altro", e "Cerca un'azione" la trova.
