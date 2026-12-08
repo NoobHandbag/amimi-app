@@ -34,6 +34,15 @@ import { csClient } from './lib/csClient';
 // three.js pesa: il Villaggio si scarica solo quando lo si apre
 const Villaggio = lazy(() => import('./pages/Villaggio'));
 
+// Rete unica sulle schermate (piano audit 2026-12, B18a, frontend_arch-3): un'eccezione di render in una pagina
+// mostra il messaggio con "Ricarica" invece dell'app bianca; la barra in basso resta fuori, quindi si cambia scheda, e
+// key={tab} azzera l'errore al cambio. Commit separato apposta: si puo' revertire da solo.
+const TITOLI: Record<Tab, string> = {
+  home: 'La Home', registra: 'Registra', ordini: 'Ordini', magazzino: 'Il magazzino', cruscotto: 'Il Cruscotto', ce: 'Il CE dettagliato',
+  margini: 'Margini', clienti: 'Clienti', salute: 'Salute', assistenza: 'Assistenza', negozi: 'B2B', ads: 'Ads', materiali: 'Materie prime',
+  premia: 'Premia', villaggio: 'Il Villaggio', notifiche: 'Notifiche', comportamento: 'Comportamento', recensioni: 'Recensioni',
+};
+
 // Dal 2026-12-07 tutta l'app sta dietro il login del team (lo stesso di Assistenza e Negozi): senza sessione non parte
 // nessuna lettura. Le schermate vivono in AppInterna, che si monta solo da loggati.
 export default function App() {
@@ -130,13 +139,15 @@ function AppInterna() {
   return (
     <div className="app">
       <main>
+        <ErrorBoundary key={tab} titolo={TITOLI[tab]} onBack={tab === 'home' ? undefined : () => go('home')}>
         {tab === 'home' && <Home chi={chi} setChi={setChi} go={go} matEnabled={matEnabled} vilEnabled={vilEnabled === true} pushEnabled={pushEnabled === true} behEnabled={behEnabled === true} />}
         {tab === 'materiali' && (matEnabled
           ? <Materiali chi={chi} onBack={() => go('home')} onProdotti={() => go('ordini')} />
           : <div className="screen"><AppBar title="Materie prime" onBack={() => go('home')} /><div className="card muted center">Sezione non attiva (flag mat_enabled spento).</div></div>)}
-        {tab === 'cruscotto' && <Report onBack={() => go('home')} onDetail={() => go('ce')} onAds={() => go('ads')} onVillaggio={vilEnabled ? () => go('villaggio') : undefined} onComportamento={behEnabled ? () => go('comportamento') : undefined} />}
+        {tab === 'cruscotto' && <Report onBack={() => go('home')} onDetail={(a) => go('ce', String(a))} onAds={() => go('ads')} onVillaggio={vilEnabled ? () => go('villaggio') : undefined} onComportamento={behEnabled ? () => go('comportamento') : undefined} />}
         {tab === 'ads' && <Ads onBack={() => go('home')} pin={pin} chi={chi} />}
-        {tab === 'ce' && <CeDetail onBack={() => go('home')} />}
+        {/* B18a: dal Cruscotto il CE dettagliato si apre sull'anno scelto li' */}
+        {tab === 'ce' && <CeDetail onBack={() => go('home')} annoIniziale={/^[0-9]{4}$/.test(param ?? '') ? Number(param) : undefined} />}
         {tab === 'margini' && <Margini onBack={() => go('home')} />}
         {tab === 'clienti' && <Clienti onBack={() => go('home')} />}
         {tab === 'salute' && <Salute onBack={() => go('home')} chi={chi} go={go} pin={pin} />}
@@ -157,6 +168,7 @@ function AppInterna() {
         {tab === 'notifiche' && (pushEnabled
           ? <Notifiche chi={chi} setChi={setChi} onBack={() => go('home')} />
           : <div className="screen"><AppBar title="Notifiche" onBack={() => go('home')} /><div className="card muted center">{pushEnabled === null ? 'Carico…' : 'Sezione non attiva (flag push_enabled spento).'}</div></div>)}
+        </ErrorBoundary>
       </main>
       {/* nav ridotta (decisione call 06-07, item 13+28): Registra e Ordini vivono nella Home
           ("la home page fa tutto"); al loro posto l'accesso diretto alle Tabelle (dati grezzi). */}

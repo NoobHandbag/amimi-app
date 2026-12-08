@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { PERSONA, PersonaPicker, personaName, ALL_ACTIONS, FINANCE_TABS } from '../lib/people';
 import type { Tab, Tile } from '../lib/people';
-import { nowMonth, nowYear, meseNome } from '../lib/helpers';
+import { nowMonth, nowYear, meseNome, finestraMtd } from '../lib/helpers';
 import { fetchNettoMtd } from '../lib/api';
 import Icon from '../components/Icon';
 import HealthBanner from '../components/HealthBanner';
@@ -142,7 +142,7 @@ export default function Home({ chi, setChi, go, matEnabled = false, vilEnabled =
               {fin.deltaPct !== null && (
                 <div className="delta">
                   <span className={'chip ' + (fin.deltaPct >= 0 ? 'up' : 'down')}>{fin.deltaPct >= 0 ? '+' : ''}{fin.deltaPct}%</span>{' '}
-                  <span className="vs">vs primi {fin.giorno} gg di {meseNome(nowMonth() - 1)}</span>
+                  <span className="vs">vs primi {fin.giorno} gg di {meseNome(finestraMtd().prev.month)}</span>
                 </div>
               )}
               {fin.spark.length > 1 && (

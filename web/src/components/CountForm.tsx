@@ -5,6 +5,8 @@ import { writeApi, fetchGiacenzaOne, fetchProducts, oggi } from '../lib/api';
 import type { Product } from '../lib/api';
 import { toast } from '../lib/toast';
 
+const GIAC_NON_LETTA = 'Non riesco a leggere la giacenza di questo prodotto: la conta non parte finché non la leggo. Riprova tra poco.';
+
 export default function CountForm({ pin, chi, initialCodice, onDone }: { pin: string; chi: string; initialCodice?: string; onDone?: () => void }) {
   const [prod, setProd] = useState<Product | null>(null);
   // arrivo dalla scheda prodotto in magazzino (item 3): prodotto gia' selezionato
@@ -16,6 +18,9 @@ export default function CountForm({ pin, chi, initialCodice, onDone }: { pin: st
   }, [initialCodice]);
   const [sys, setSys] = useState<number | null>(null);
   const [loadingSys, setLoadingSys] = useState(false);
+  // B18a (08-12): giacenza NON letta (errore di rete o del server) e' diverso da 0 pezzi: la conta non parte
+  const [sysErr, setSysErr] = useState<string | null>(null);
+  const [riprova, setRiprova] = useState(0);
   const [contati, setContati] = useState('');
   const [nota, setNota] = useState('');
   const [busy, setBusy] = useState(false);
@@ -23,19 +28,21 @@ export default function CountForm({ pin, chi, initialCodice, onDone }: { pin: st
   // Read the selected product's LIVE giacenza on every selection, so an immediate re-count of the
   // same product is never stale (the server recomputes too, this just keeps the shown number honest).
   useEffect(() => {
-    if (!prod) { setSys(null); return; }
+    if (!prod) { setSys(null); setSysErr(null); return; }
     let alive = true;
-    setSys(null); setLoadingSys(true);
+    setSys(null); setSysErr(null); setLoadingSys(true);
     fetchGiacenzaOne(prod.codice)
       .then((g) => { if (alive) setSys(g); })
+      .catch((e) => { if (alive) setSysErr(e instanceof Error ? e.message : String(e)); })
       .finally(() => { if (alive) setLoadingSys(false); });
     return () => { alive = false; };
-  }, [prod]);
+  }, [prod, riprova]);
 
   const delta = prod && contati !== '' && sys !== null ? Number(contati) - sys : null;
 
   async function submit() {
     if (!prod) return toast('Scegli un prodotto', 'err');
+    if (sysErr) return toast(GIAC_NON_LETTA, 'err');
     if (sys === null) return toast('Attendi la giacenza…', 'err');
     if (contati === '' || isNaN(Number(contati))) return toast('Inserisci i pezzi contati', 'err');
     const d = Number(contati) - sys;
@@ -71,8 +78,14 @@ export default function CountForm({ pin, chi, initialCodice, onDone }: { pin: st
         <>
           <div className="sysrow hero">
             <span>Il sistema dice</span>
-            <b className={sys !== null && sys <= 0 ? 'neg' : ''}>{loadingSys || sys === null ? '…' : `${sys} pz`}</b>
+            <b className={sys !== null && sys <= 0 ? 'neg' : ''}>{sysErr ? 'non letta' : loadingSys || sys === null ? '…' : `${sys} pz`}</b>
           </div>
+          {sysErr && (
+            <div className="card err">
+              <p>{GIAC_NON_LETTA}</p>
+              <button className="chip on" type="button" onClick={() => setRiprova((n) => n + 1)}>Riprova</button>
+            </div>
+          )}
           <label className="fl">Pezzi contati</label>
           <NumberStepper value={contati} onChange={setContati} min={0} placeholder="0" />
           {delta !== null && contati !== '' && (
@@ -85,7 +98,7 @@ export default function CountForm({ pin, chi, initialCodice, onDone }: { pin: st
           )}
           <label className="fl">Nota (facoltativa)</label>
           <input className="txt" value={nota} onChange={(e) => setNota(e.target.value)} placeholder="es. scaffale A" />
-          <button className="submit" disabled={busy || loadingSys} onClick={submit}>{busy ? 'Applico…' : 'Applica conta'}</button>
+          <button className="submit" disabled={busy || loadingSys || sysErr !== null} onClick={submit}>{busy ? 'Applico…' : 'Applica conta'}</button>
         </>
       )}
     </div>
