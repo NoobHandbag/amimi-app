@@ -81,7 +81,11 @@ const WF = read('.github/workflows/amimi-app-tests.yml');
 const elencate = [...WF.matchAll(/tests\/[a-z0-9_]+\.mjs/g)].map((m) => m[0]);
 const mancanti = [...new Set(elencate)].filter((p) => !existsSync(ROOT + p));
 t('20 nessun test elencato nel workflow manca dal repo', mancanti.length === 0, mancanti.join(', '));
-t('21 questa suite e\' nel workflow', elencate.includes('tests/codice_morto_guardie.mjs'));
+// dal 08-12 la Action lancia tests/run.mjs (ogni tests/*.mjs tranne gli ESCLUSI), non un elenco col nome della suite
+t('21 questa suite e\' nel workflow', elencate.includes('tests/codice_morto_guardie.mjs')
+  || (/run: node tests\/run\.mjs/.test(WF) && !read('tests/run.mjs').includes("'codice_morto_guardie.mjs'")));
+// i due golden di ai-compila sono cancellati: il runner non li deve piu' citare fra gli ESCLUSI
+t('22 il runner non esclude test cancellati', !/'(mat_ai_golden|foglio_ordine_golden)\.mjs'/.test(read('tests/run.mjs')));
 
 console.log(`\n${ok} ok, ${ko} KO`);
 process.exit(ko ? 1 : 0);
