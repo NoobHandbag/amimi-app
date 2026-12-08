@@ -1,6 +1,6 @@
 import { supabase } from './supabase';
 import { authHeaders } from './csClient';
-import { nowYear, leggiTutto } from './helpers';
+import { nowYear, finestraMtd, leggiTutto } from './helpers';
 import type { Evento } from './villaggio/paillettes';
 
 const FN = (import.meta.env.VITE_SUPABASE_URL as string) + '/functions/v1/write-api';
@@ -79,7 +79,10 @@ export async function fetchGiacenze(): Promise<Map<string, number>> {
 
 /** Live giacenza for ONE product — used by the count form so an immediate re-count is never stale. */
 export async function fetchGiacenzaOne(codice: string): Promise<number> {
-  const { data } = await supabase.from('v_inventory').select('giacenza_attuale').eq('codice', codice).maybeSingle();
+  // un errore di lettura non e' "0 pezzi" (B18a, 08-12): lancia, e CountForm blocca la conta. Nessuna riga = prodotto
+  // nuovo, base 0, come fa il server.
+  const { data, error } = await supabase.from('v_inventory').select('giacenza_attuale').eq('codice', codice).maybeSingle();
+  if (error) throw new Error(error.message);
   return data ? Number((data as { giacenza_attuale: number }).giacenza_attuale) : 0;
 }
 
@@ -170,11 +173,11 @@ export async function fetchOrdiniArrivo(): Promise<Ordine[]> {
 export type CeTot = { year: number; month: number; online_netto: number; offline_netto: number; b2b_netto: number; lordo: number; netto: number; mc1: number; mc2: number };
 /** Whole-business P&L (CE_TOTALE): now COMPUTED natively by v_ce_totale (Amimì + gifts + all
  *  expenses + the irreducibly-manual non-Amimì Jan/Feb block), not the old static sheet copy. */
-export async function fetchCeTotale(): Promise<CeTot[]> {
+export async function fetchCeTotale(anno: number = nowYear()): Promise<CeTot[]> {
   const { data, error } = await supabase
     .from('v_ce_totale')
     .select('year,month,online_netto,offline_netto,b2b_netto,omni_netto,mc1,mc2')
-    .eq('year', nowYear())
+    .eq('year', anno)
     .order('month');
   if (error) throw new Error(error.message);
   return (data ?? []).map((r: { year: number; month: number; online_netto: number; offline_netto: number; b2b_netto: number; omni_netto: number; mc1: number; mc2: number }) => ({
@@ -838,9 +841,9 @@ export type CeFull = {
 };
 const CE_COLS = 'year,month,online_lordo,online_netto,online_pezzi,offline_lordo,offline_netto,offline_pezzi,b2b_lordo,b2b_netto,b2b_pezzi,omni_netto,cogs,packaging,commissioni,logistica_var,resi,salari,tasse,logistica_mag,opex,eventi,marketing,mc1,mc2,base_compenso_soci,compenso_soci';
 /** Full CE grid for the active scope. Amimì = v_ce_amimi_summary (brand), Totale = v_ce_totale. */
-export async function fetchCeGrid(scope: 'amimi' | 'totale'): Promise<CeFull[]> {
+export async function fetchCeGrid(scope: 'amimi' | 'totale', anno: number = nowYear()): Promise<CeFull[]> {
   const view = scope === 'amimi' ? 'v_ce_amimi_summary' : 'v_ce_totale';
-  const { data, error } = await supabase.from(view).select(CE_COLS).eq('year', nowYear()).order('month');
+  const { data, error } = await supabase.from(view).select(CE_COLS).eq('year', anno).order('month');
   if (error) throw new Error(error.message);
   const rows = (data ?? []).map((r: Record<string, unknown>) => {
     const o = {} as Record<string, number>;
@@ -849,7 +852,7 @@ export async function fetchCeGrid(scope: 'amimi' | 'totale'): Promise<CeFull[]> 
   });
   if (scope === 'totale') {
     const { data: imp, error: ie } = await supabase.from('v_ce_imposte_stimate')
-      .select('month,ires_stimata,irap_stimata,utile_dopo_imposte').eq('year', nowYear());
+      .select('month,ires_stimata,irap_stimata,utile_dopo_imposte').eq('year', anno);
     // una stima: se la vista manca o non risponde il CE si mostra lo stesso, senza le righe imposte
     if (ie) return rows;
     const byM = new Map((imp ?? []).map((r: Record<string, unknown>) => [Number(r.month), r]));
@@ -866,10 +869,10 @@ export async function fetchCeGrid(scope: 'amimi' | 'totale'): Promise<CeFull[]> 
 
 export type DrillExp = { date_paid: string | null; operazione: string | null; categoria: string | null; sottocategoria: string | null; costo: number; amimi: boolean };
 /** Righe di spesa dietro una voce di costo (sal/tasse/opex/ev/mkt/lvar/lmag). amimiOnly per lo scope brand. */
-export async function fetchDrillExpense(ceLine: string, month: number, amimiOnly: boolean): Promise<DrillExp[]> {
+export async function fetchDrillExpense(ceLine: string, month: number, amimiOnly: boolean, anno: number = nowYear()): Promise<DrillExp[]> {
   let q = supabase.from('v_ce_drill_expense')
     .select('date_paid,operazione,categoria,sottocategoria,costo,amimi')
-    .eq('ce_line', ceLine).eq('year', nowYear()).eq('month', month);
+    .eq('ce_line', ceLine).eq('year', anno).eq('month', month);
   if (amimiOnly) q = q.eq('amimi', true);
   const { data, error } = await q;
   if (error) throw new Error(error.message);
@@ -881,10 +884,10 @@ export type PackagingTariffa = {
   tariffa_base: number; margine: number; tariffa: number; in_uso: boolean;
 };
 /** Tariffa del packaging del mese (migr 0222): acquisti PACKAGING 12 mesi / pezzi 12 mesi x margine, in uso dal 2026-07. */
-export async function fetchPackagingTariffa(month: number): Promise<PackagingTariffa | null> {
+export async function fetchPackagingTariffa(month: number, anno: number = nowYear()): Promise<PackagingTariffa | null> {
   const { data, error } = await supabase.from('v_ce_packaging_tariffa')
     .select('year,month,pezzi,acquisti_12m,pezzi_12m,tariffa_base,margine,tariffa,in_uso')
-    .eq('year', nowYear()).eq('month', month).maybeSingle();
+    .eq('year', anno).eq('month', month).maybeSingle();
   if (error) throw new Error(error.message);
   if (!data) return null;
   const r = data as Record<string, unknown>;
@@ -897,11 +900,11 @@ export async function fetchPackagingTariffa(month: number): Promise<PackagingTar
 
 export type DrillCogs = { codice: string; item: string | null; variant: string | null; canale: string; qty: number; costo: number };
 /** COGS per codice (aggregato dalle righe di venduto). includeGift = scope Totale. */
-export async function fetchDrillCogs(month: number, includeGift: boolean): Promise<DrillCogs[]> {
+export async function fetchDrillCogs(month: number, includeGift: boolean, anno: number = nowYear()): Promise<DrillCogs[]> {
   // 'rettifica' = righe di ce_rettifiche (migr 0212), 'rettifica_gift' la loro parte sui gift (solo Totale)
   const canali = includeGift ? ['online', 'offline', 'b2b', 'gift', 'rettifica', 'rettifica_gift'] : ['online', 'offline', 'b2b', 'rettifica'];
   const { data, error } = await supabase.from('v_ce_drill_cogs')
-    .select('codice,item,variant,canale,qty,costo').eq('year', nowYear()).eq('month', month).in('canale', canali);
+    .select('codice,item,variant,canale,qty,costo').eq('year', anno).eq('month', month).in('canale', canali);
   if (error) throw new Error(error.message);
   // una riga per line item/vendita: aggrega per codice per una lista prodotti leggibile
   const byC = new Map<string, DrillCogs>();
@@ -917,10 +920,10 @@ export async function fetchDrillCogs(month: number, includeGift: boolean): Promi
 
 export type DrillSale = { canale: string; ref: string | null; descr: string | null; data: string | null; qty: number | null; lordo: number; commissioni: number; refund: number; is_gift: boolean };
 /** Righe di ricavo (ordini online, scontrini, gift, b2b) di un mese, per i canali richiesti. */
-export async function fetchDrillSales(canali: string[], month: number): Promise<DrillSale[]> {
+export async function fetchDrillSales(canali: string[], month: number, anno: number = nowYear()): Promise<DrillSale[]> {
   const { data, error } = await supabase.from('v_ce_drill_sales')
     .select('canale,ref,descr,data,qty,lordo,commissioni,refund,is_gift')
-    .eq('year', nowYear()).eq('month', month).in('canale', canali);
+    .eq('year', anno).eq('month', month).in('canale', canali);
   if (error) throw new Error(error.message);
   return ((data ?? []) as DrillSale[]).map((r) => ({
     ...r, qty: r.qty == null ? null : Number(r.qty), lordo: Number(r.lordo), commissioni: Number(r.commissioni), refund: Number(r.refund),
@@ -952,17 +955,19 @@ export async function fetchFreschezza(): Promise<Freschezza | null> {
  *  v_ce_drill_sales che ricostruiscono il lordo del CE. La Home confrontava il mese parziale col mese pieno e a
  *  inizio mese scriveva "-71%". Lo scope decide i canali come fanno le viste: Amimì = online + POS + B2B;
  *  Totale = anche le righe di gifts_offline (che v_ce_totale conta nel fatturato). */
-export async function fetchNettoMtd(scope: 'amimi' | 'totale' = 'totale'): Promise<{ cur: number; prev: number; day: number } | null> {
-  const now = new Date(); const y = now.getFullYear(); const m = now.getMonth() + 1; const day = now.getDate();
-  if (m < 2) return null;
-  const { data, error } = await supabase.from('v_ce_drill_sales').select('month,data,lordo')
-    .eq('year', y).in('month', [m, m - 1]).in('canale', scope === 'totale' ? ['online', 'offline', 'gift', 'b2b'] : ['online', 'offline', 'b2b']);
+// B18a (08-12): data di Roma (era l'orologio del telefono) e a gennaio il mese prima e' dicembre dell'anno prima
+// (prima a gennaio il confronto spariva). finestraMtd e' pura, la prova tests/cambio_anno.mjs.
+export async function fetchNettoMtd(scope: 'amimi' | 'totale' = 'totale', now: Date = new Date()): Promise<{ cur: number; prev: number; day: number } | null> {
+  const { cur: c, prev: p, day } = finestraMtd(now);
+  const { data, error } = await supabase.from('v_ce_drill_sales').select('year,month,data,lordo')
+    .or(`and(year.eq.${c.year},month.eq.${c.month}),and(year.eq.${p.year},month.eq.${p.month})`)
+    .in('canale', scope === 'totale' ? ['online', 'offline', 'gift', 'b2b'] : ['online', 'offline', 'b2b']);
   if (error) throw new Error(error.message);
   let cur = 0, prev = 0;
-  (data ?? []).forEach((r: { month: number; data: string | null; lordo: number }) => {
+  (data ?? []).forEach((r: { year: number; month: number; data: string | null; lordo: number }) => {
     const d = r.data ? Number(String(r.data).slice(8, 10)) : 0;
     if (d < 1 || d > day) return;
-    if (Number(r.month) === m) cur += Number(r.lordo) || 0; else prev += Number(r.lordo) || 0;
+    if (Number(r.year) === c.year && Number(r.month) === c.month) cur += Number(r.lordo) || 0; else prev += Number(r.lordo) || 0;
   });
   return { cur: cur / 1.22, prev: prev / 1.22, day };
 }
@@ -976,8 +981,7 @@ export type MargOrdine = {
 };
 const MO_NUM = ['pezzi', 'ricavo_lordo', 'sconto', 'ricavo_netto', 'cogs', 'commissioni', 'packaging', 'spedizione_incassata', 'rimborso', 'margine_contribuzione', 'margine_pct', 'month', 'year'];
 // A pagine (Regola 20 b, leggiTutto): al 07-12 gli ordini del 2026 erano 1.314 e senza range i 314 piu' vecchi sparivano
-export async function fetchMargineOrdini(): Promise<MargOrdine[]> {
-  const anno = nowYear();
+export async function fetchMargineOrdini(anno: number = nowYear()): Promise<MargOrdine[]> {
   const righe = await leggiTutto<MargOrdine>((from, to) => supabase.from('v_margine_ordine').select('*').eq('year', anno)
     .order('created_at_shop', { ascending: false }).order('order_id').range(from, to), (r) => String(r.order_id));
   return righe.map((r) => ({ ...numify(r, MO_NUM), margine_noto: r.margine_contribuzione != null }));
@@ -990,8 +994,7 @@ export type MargSku = {
 };
 const MS_NUM = ['pezzi', 'ricavo_lordo', 'sconto', 'ricavo_netto', 'cogs', 'commissioni', 'packaging', 'margine_contribuzione', 'margine_pct', 'pezzi_in_ordini_rimborsati', 'month', 'year'];
 // A pagine come gli ordini: 702 righe al 07-12 (codice x mese x canale), una per riga nuova che si vende
-export async function fetchMargineSku(): Promise<MargSku[]> {
-  const anno = nowYear();
+export async function fetchMargineSku(anno: number = nowYear()): Promise<MargSku[]> {
   const righe = await leggiTutto<MargSku>((from, to) => supabase.from('v_margine_sku').select('*').eq('year', anno)
     .order('month').order('codice_norm').order('canale').range(from, to), (r) => `${r.month}|${r.codice_norm}|${r.canale}`);
   return righe.map((r) => numify(r, MS_NUM));
@@ -1040,8 +1043,8 @@ export async function fetchEvasione(): Promise<Evasione[]> {
 }
 
 export type Sconto = { year: number; month: number; codice: string; ordini: number; netto: number; sconto: number; margine: number; margine_pct_medio: number };
-export async function fetchSconti(): Promise<Sconto[]> {
-  const { data, error } = await supabase.from('v_sconti_codici').select('*').eq('year', nowYear());
+export async function fetchSconti(anno: number = nowYear()): Promise<Sconto[]> {
+  const { data, error } = await supabase.from('v_sconti_codici').select('*').eq('year', anno);
   if (error) throw new Error(error.message);
   return ((data ?? []) as Sconto[]).map((r) => numify(r, ['year', 'month', 'ordini', 'netto', 'sconto', 'margine', 'margine_pct_medio']));
 }

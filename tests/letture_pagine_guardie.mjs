@@ -149,7 +149,7 @@ for (const [vista, frammento] of Object.entries(PAGINATE)) {
   const male = fileWeb.flatMap((p) => lettureSenzaPagine(read(p), vista).map((m) => `${p}: ${m}`));
   t(`${vista}: nessuna lettura senza range in web/src`, male.length === 0, male.join(' | '));
 }
-t('api.ts importa leggiTutto dal modulo puro', /^import \{ nowYear, leggiTutto \} from '\.\/helpers';$/m.test(API));
+t('api.ts importa leggiTutto dal modulo puro', /^import \{ nowYear, (finestraMtd, )?leggiTutto \} from '\.\/helpers';$/m.test(API));
 t('Clienti in ordine di spesa dopo la lettura (le pagine vanno per email)',
   API.includes(".sort((a, b) => b.monetary - a.monetary || (a.email < b.email ? -1 : a.email > b.email ? 1 : 0));"));
 

@@ -14,6 +14,28 @@ export const oggi = (): string => todayRome();
 export const nowMonth = (): number => Number(todayRome().slice(5, 7));
 export const nowYear = (): number => Number(todayRome().slice(0, 4));
 
+// 2026-12-08 (B18a, cambio anno): dal 1 gennaio le pagine del CE leggevano solo l'anno in corso e il 2026, con
+// dicembre ancora da chiudere, spariva dall'app. Le pagine scelgono fra anno prima e anno in corso; questi helper
+// sono PURI (data passata da fuori) e li prova tests/cambio_anno.mjs con una data finta di gennaio 2027.
+export const anniCe = (now: Date = new Date()): number[] => { const y = Number(todayRome(now).slice(0, 4)); return [y - 1, y]; };
+/** Mese "in corso" dell'anno mostrato: per un anno passato 13 (tutti i 12 mesi chiusi, nessun asterisco). */
+export const meseInCorso = (anno: number, now: Date = new Date()): number => {
+  const t = todayRome(now); const y = Number(t.slice(0, 4));
+  if (anno < y) return 13;
+  if (anno > y) return 0;
+  return Number(t.slice(5, 7));
+};
+/** Primo mese del CE Amimì: il brand parte da febbraio 2026 (gennaio 2026 e' solo nel Totale); dal 2027 gennaio c'e'. */
+export const primoMeseAmimi = (anno: number): number => (anno <= 2026 ? 2 : 1);
+export const mesePrima = (year: number, month: number): { year: number; month: number } =>
+  (month > 1 ? { year, month: month - 1 } : { year: year - 1, month: 12 });
+/** Mese in corso e mese prima per il confronto a pari giorni della Home: a gennaio il mese prima e' dicembre dell'anno prima. */
+export function finestraMtd(now: Date = new Date()): { cur: { year: number; month: number }; prev: { year: number; month: number }; day: number } {
+  const t = todayRome(now);
+  const cur = { year: Number(t.slice(0, 4)), month: Number(t.slice(5, 7)) };
+  return { cur, prev: mesePrima(cur.year, cur.month), day: Number(t.slice(8, 10)) };
+}
+
 // 2026-09-14 (audit gate, B43): tokenizer identico al tok v2 del server (write-api): NFD senza
 // diacritici, MAIUSCOLO, ogni sequenza non alfanumerica -> un solo '_', niente '_' ai bordi.
 // Il CODICE lo deriva il server; qui serve solo per l'anteprima nei form.
