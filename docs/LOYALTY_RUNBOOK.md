@@ -412,3 +412,10 @@ Livelli: `loyalty_tier_of`, `v_loyalty_members.tier_saldo/tier_cumulato`, `loyal
   - "Punti Mimì" nel menu dell'account.
 - Effetto sul layout: con la settima voce, Symmetry porta il menu sotto il logo fra circa 1.100 e 1.250 px di larghezza della finestra (fallback del tema). Da 1.280 px in su resta su una riga.
 - Non provato dal vivo: il menu dell'account visto da una cliente con l'accesso fatto, e il giro completo di una cliente nuova dalla vetrina all'area.
+
+## 15. Natale 2026 "Mimì sotto la neve" (09-12, migr 0236, `loyalty-proxy` v17)
+
+- **Flag a valore `loyalty_xmas_enabled`** (nasce `'false'`). Prova del team prima del lancio: la lista degli `shopify_customer_id` di chi prova, separati da virgola; lancio: `'true'`; rollback: `'false'`, effetto alla prossima apertura della pagina, nessun deploy. Scrittura su `app_flags`: solo con l'OK dell'owner.
+- **Fine automatica**: dal 7 gennaio 2027 (data di Roma) proxy e pagina non disegnano piu' niente anche a flag acceso. Dopo la stagione: flag a `'false'` per pulizia, poi in un commit solo via la card, `NATALE`, `renderNatale`, i quattro `natale-*.webp`, le righe di `build.mjs` e del banco e le guardie 201-210 (pesano circa 52 KB su ogni apertura della pagina).
+- **Banco**: scenari `natale`, `natale_pochi`, `natale_uno`, `natale_premi_off`, `natale_attesa` (`/index.html?s=<scenario>`).
+- **Il sito** (neve in home, lucine sul carrello) non dipende da questo flag: e' il blocco app embed "Amimi Natale" dell'app "Amimi Chat", acceso o spento solo dal theme editor (Impostazioni tema > App embed).
