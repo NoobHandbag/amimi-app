@@ -1,4 +1,4 @@
--- 0235_commissioni_reali_lug_nov.sql (2026-12-09, PREPARATA, da applicare SOLO con l'OK esplicito di Dan in chat)
+-- 0235_commissioni_reali_lug_nov.sql (2026-12-09; OK esplicito di Dan in chat il 09-12: "Yes, both", applicare la 0235 e poi chiudere lug-set)
 -- Numero 0235: la 0234 e' presa da amimi-app#247 (cs_reopen_skip_closure, non ancora applicata). Se #247 cambia numero, questa resta 0235.
 --
 -- Audit 2026-12, azione B22 (decisione 7 del piano): da luglio shopify-sync scrive payment_fees come stima
@@ -17,7 +17,7 @@
 --
 -- Cosa fa: riscrive payment_fees degli ordini lug-nov 2026 col valore reale dell'ordine (non pro quota), con
 -- before/after per ordine in change_log. Scrittura core fuori dalla write-api: eccezione alla Regola Ferrea 13
--- autorizzata dalla decisione 7 del piano (OK di Dan in chat, da citare qui sotto prima dell'apply).
+-- autorizzata dalla decisione 7 del piano e dall'OK di Dan in chat del 09-12 ("Yes, both").
 -- Dati: solo numero d'ordine e importo della commissione (repo pubblico: nessun nome, email o id di transazione).
 -- Guardie: (1) ogni ordine da toccare ha ancora la stima esatta (nessuno l'ha cambiato nel frattempo); (2) totale per
 -- mese = reale atteso; (3) impronta: CE dei mesi diversi da lug-nov identico al centesimo, giacenze identiche, nei mesi
