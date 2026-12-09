@@ -20,7 +20,9 @@ const EXT = join(APP, 'extensions', 'chat-widget');
 const read = (p) => readFileSync(p, 'utf8').replace(/\r\n/g, '\n');
 const TOML = read(join(APP, 'shopify.app.toml'));
 const EXT_TOML = read(join(EXT, 'shopify.extension.toml'));
-const BLOCCHI = readdirSync(join(EXT, 'blocks'));
+// dal 09-12 l'estensione porta anche il blocco di Natale (natale.liquid, guardie in tests/natale_embed_guardie.mjs): Shopify
+// ammette UNA sola estensione di tema per app, quindi i due embed stanno qui, ognuno col suo interruttore nel theme editor.
+const BLOCCHI = readdirSync(join(EXT, 'blocks')).filter((n) => n !== 'natale.liquid');
 const LIQUID = read(join(EXT, 'blocks', 'chat-embed.liquid'));
 let LOADER = read(join(EXT, 'assets', 'chat-loader.js'));
 const PANNELLO = read(join(EXT, 'assets', 'chat-panel.js'));
@@ -119,7 +121,7 @@ t('T2 scope solo write_app_proxy; proxy apps/chat verso chat-api; network access
 console.log('\n== estensione ==');
 t('E1 shopify.extension.toml: tema, "Amimi Chat"', estensione(EXT_TOML), leggiToml(EXT_TOML));
 t('E2 un solo blocco (chat-embed.liquid) app embed in body col loader, URL del pannello con asset_url, impostazioni posizione, colore e Modalità prova (accesa di default); marcatore amimi-chat-embed; nessun dato della cliente', blocco(LIQUID, BLOCCHI), schemaDi(LIQUID));
-t('E3 due soli asset: loader e pannello', isDeepStrictEqual(readdirSync(join(EXT, 'assets')).sort(), ['chat-loader.js', 'chat-panel.js']));
+t('E3 due soli asset della chat: loader e pannello (gli altri sono i PNG dei fiocchi di Natale)', isDeepStrictEqual(readdirSync(join(EXT, 'assets')).filter((f) => !/^fiocco-[a-z]+-(rosso|panna).png$/.test(f)).sort(), ['chat-loader.js', 'chat-panel.js']));
 console.log('\n== loader e pannello, sul sorgente ==');
 t('L1 loader: sintassi, nessun HTML da stringhe, una sola fetch (verso /apps/chat), un solo script (il pannello), localStorage solo sulla sua chiave, shadow DOM, sotto 10.000 byte NON compressi (misura di Shopify)', loaderStatico(LOADER), { byte: Buffer.byteLength(LOADER, 'utf8'), gz: pesoGz(LOADER), vietati: VIETATI.filter((re) => re.test(senzaCommenti(LOADER))).map(String) });
 t('L2 pannello: sintassi, nessun HTML da stringhe, nessun localStorage diretto, una sola fetch (verso /apps/chat), un solo script (Turnstile), nessun altro host, stato salvato nel formato del loader', pannelloStatico(PANNELLO), { gz: pesoGz(PANNELLO), vietati: VIETATI.filter((re) => re.test(senzaCommenti(PANNELLO))).map(String) });

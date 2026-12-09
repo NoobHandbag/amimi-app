@@ -1,5 +1,5 @@
 // tests/natale_embed_guardie.mjs: guardie di Gate 1 sul blocco app embed "Amimi Natale" (shopify/amimi-chat/extensions/
-// natale-amimi/), veste di Natale 2026 del sito (brief "Mimi' sotto la neve" del 9 dicembre 2026). Nessuna rete.
+// chat-widget/blocks/natale.liquid), veste di Natale 2026 del sito (brief "Mimi' sotto la neve" del 9 dicembre 2026). Nessuna rete.
 //   node tests/natale_embed_guardie.mjs
 // Perche' esiste: l'embed gira su ogni pagina di amimi.it tranne la scheda prodotto, e un rilascio di "Amimi Chat" lo porta
 // in vetrina in pochi minuti. Qui si prova che resti piccolo (sotto 3 KB compressi), che non chiami la rete, che si spenga
@@ -12,9 +12,10 @@ import { gzipSync } from 'node:zlib';
 import { Script } from 'node:vm';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
-const EXT = join(ROOT, 'shopify', 'amimi-chat', 'extensions', 'natale-amimi');
+// Shopify ammette UNA sola estensione di tema per app (rilascio rifiutato il 09-12 con due): il blocco di Natale sta
+// nella chat-widget, accanto a quello della chat, ognuno col suo interruttore nel theme editor.
+const EXT = join(ROOT, 'shopify', 'amimi-chat', 'extensions', 'chat-widget');
 const read = (p) => readFileSync(p, 'utf8').replace(/\r\n/g, '\n');
-const TOML = read(join(EXT, 'shopify.extension.toml'));
 const LIQ = read(join(EXT, 'blocks', 'natale.liquid'));
 const FINE_MS = Date.parse('2027-01-07T00:00:00+01:00');
 
@@ -22,9 +23,11 @@ let ok = 0, ko = 0;
 const t = (n, c, extra = '') => { if (c) { ok++; console.log('  ok  ' + n); } else { ko++; console.log('  KO  ' + n + (extra !== '' ? '  <- ' + JSON.stringify(extra).slice(0, 260) : '')); } };
 
 console.log('== estensione e blocco ==');
-t('E1 estensione di tipo theme, nome "Amimi Natale", nessun segreto', /^name = "Amimi Natale"$/m.test(TOML) && /^type = "theme"$/m.test(TOML) && !/secret|token|password|shpat_|shpss_/i.test(TOML));
-t('E2 un solo blocco (natale.liquid) e solo i PNG dei fiocchi fra gli asset', JSON.stringify(readdirSync(join(EXT, 'blocks'))) === '["natale.liquid"]'
-  && readdirSync(join(EXT, 'assets')).every((f) => /^fiocco-[a-z]+-(rosso|panna)\.png$/.test(f)) && readdirSync(join(EXT, 'assets')).length >= 2);
+t('E1 una sola estensione di tema nell\'app: il Natale e\' un blocco della chat-widget', JSON.stringify(readdirSync(join(ROOT, 'shopify', 'amimi-chat', 'extensions'))) === '["chat-widget"]');
+const FIOCCHI = readdirSync(join(EXT, 'assets')).filter((f) => /^fiocco-/.test(f));
+t('E2 due blocchi (chat e Natale); fra gli asset, oltre ai due script della chat, solo i 5 PNG dei fiocchi, tutti usati dal blocco',
+  JSON.stringify(readdirSync(join(EXT, 'blocks')).sort()) === '["chat-embed.liquid","natale.liquid"]' && FIOCCHI.length === 5
+  && FIOCCHI.every((f) => /^fiocco-[a-z]+-(rosso|panna)\.png$/.test(f) && LIQ.includes("{{ '" + f + "' | asset_url }}")));
 const SCHEMA = JSON.parse(LIQ.match(/\{% schema %\}([\s\S]*?)\{% endschema %\}/)[1]);
 t('E3 schema: app embed col target body, nessun javascript esterno, due interruttori accesi di default', SCHEMA.target === 'body' && SCHEMA.javascript === undefined && SCHEMA.stylesheet === undefined
   && JSON.stringify(SCHEMA.settings.map((s) => [s.id, s.type, s.default])) === '[["neve","checkbox",true],["lucine","checkbox",true]]');
@@ -55,7 +58,7 @@ t('E11 la neve non intercetta tocchi e sta sotto header e cassetti (z-index 1)',
 t('E12 la neve solo in home e solo con l\'interruttore; i fiocchi sono asset dell\'estensione', /data-neve="\{% if template\.name == 'index' and block\.settings\.neve %\}1\{% endif %\}"/.test(LIQ)
   && (LIQ.match(/\{\{ 'fiocco-[a-z]+-(rosso|panna)\.png' \| asset_url \}\}/g) || []).length === 5);
 t('E13 la chat non e\' toccata: blocco della chat e suo toml come prima (nessun riferimento al Natale)',
-  !/natale|amx-/i.test(read(join(ROOT, 'shopify', 'amimi-chat', 'extensions', 'chat-widget', 'blocks', 'chat-embed.liquid'))) && !/natale/i.test(read(join(ROOT, 'shopify', 'amimi-chat', 'shopify.app.toml'))));
+  !/natale|amx-/i.test(read(join(EXT, 'blocks', 'chat-embed.liquid'))) && !/natale|amx-|fiocco/i.test(read(join(EXT, 'assets', 'chat-loader.js'))) && !/natale/i.test(read(join(ROOT, 'shopify', 'amimi-chat', 'shopify.app.toml'))));
 
 // --- DOM finto: esegue lo script com'e' nel blocco ---
 function esegui({ ora = Date.parse('2026-12-10T10:00:00Z'), neve = '1', ridotto = false, saveData = false, larghezza = 1280, pronto = 'complete' } = {}) {

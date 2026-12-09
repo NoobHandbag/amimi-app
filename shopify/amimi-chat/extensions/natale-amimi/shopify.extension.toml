@@ -1,8 +1,0 @@
-# Veste di Natale 2026 "Mimì sotto la neve" (brief del 9 dicembre 2026, hub Mimi_Natale_2026/BRIEF_CLAUDE.md): un solo
-# blocco app embed (blocks/natale.liquid). Vive nell'app "Amimi Chat" e non in "Amimi Premia", perche' DEPLOY.md sez. 6
-# punto 0 vieta la CLI sull'app di Premia (la sua configurazione non e' nel repo e un rilascio la sovrascriverebbe).
-# Si accende e si spegne solo dal theme editor (Impostazioni tema > App embed); dal 7 gennaio 2027 00:00 di Roma non
-# disegna piu' niente da solo. Guardie: tests/natale_embed_guardie.mjs.
-name = "Amimi Natale"
-type = "theme"
-uid = "efc82cd4-c520-b32a-fa2f-49491ca6cf1f8484485d"
