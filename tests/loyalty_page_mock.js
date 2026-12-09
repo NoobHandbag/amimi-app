@@ -65,6 +65,12 @@
     coccola_502:    base(250, { coccolaMode: 'raw502' }),
     memory_502:     base(250, { memoryMode: 'raw502' }),
     senza_saldo:    { state: { nanna: false, coccola_disponibile: true, memory_disponibile: true, wardrobe: [] } },
+    // Natale 2026 (v17): il server dice natale:true; la pagina la disegna solo prima del 7 gennaio (con ?oggi= nel banco)
+    natale:         base(140, { natale: true }),
+    natale_pochi:   base(40, { natale: true }),
+    natale_uno:     base(1, { natale: true }),
+    natale_premi_off: base(180, { natale: true, rewardsOff: true }),   // Gate 2 del 09-12: premi non leggibili, mai "Usa i punti"
+    natale_attesa:  base(157, { natale: true, redemptions: [{ reward_key: 'amica12', cost_points: 100, status: 'pending', discount_code: null, created_at: '2026-12-09T08:00:00+00:00', kind: 'percentage', value: 12, used_at: null }] }),
     // mezzanotte: un riscatto delle 00:30 di Roma e' del giorno 12, anche se in UTC e' ancora l'11
     mezzanotte:     base(40, { redemptions: [{ reward_key: 'amica12', cost_points: 100, status: 'fulfilled', discount_code: 'AMICA12-NOTTE1', created_at: '2026-10-11T22:30:00+00:00', created_day: '2026-10-12', kind: 'percentage', value: 12, used_at: '2026-10-12T22:40:00+00:00', used_day: '2026-10-13' }] }),
     // azioni del giorno
@@ -139,7 +145,7 @@
   function handle(action, body) {
     if (db.stateRaw && (action === 'state' || action === 'rewards' || action === 'profile')) return RAW502;
     if (db.state && (action === 'state' || action === 'rewards' || action === 'profile')) return reply(db.state, db.stateStatus || 200);
-    if (action === 'state') return reply({ points: db.points, nanna: false, coccola_disponibile: db.coccola, memory_disponibile: db.memory, worn: null, wardrobe: db.wardrobe, wardrobe_source: db.wardrobeSource || 'db' });
+    if (action === 'state') return reply({ natale: db.natale === true, points: db.points, nanna: false, coccola_disponibile: db.coccola, memory_disponibile: db.memory, worn: null, wardrobe: db.wardrobe, wardrobe_source: db.wardrobeSource || 'db' });
     if (action === 'rewards') return db.rewardsOff ? reply({ state: 'off' }) : reply({ points: db.points, rewards: db.rewards, redemptions: db.redemptions });
     if (action === 'profile') { var p = JSON.parse(JSON.stringify(db.profile)); if (db.old) delete p.checkin_enabled; return reply(p); }
     if (action === 'coccola') {

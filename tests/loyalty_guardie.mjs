@@ -264,7 +264,7 @@ t('138 pagina: accesso con ritorno alla pagina (account clienti nuovi)', /'\/cus
 t('139 pagina: codici con escape, "usato" solo se il server manda used_at, Copia solo sui codici da usare e nel premio', /esc\(x\.discount_code\)/.test(PAGE) && /if\(x\.used_at\) return '<li class="cod used">/.test(PAGE) && (PAGE.match(/class="cp tap"/g) || []).length === 2);
 t('140 pagina: memory col mazzo dal server, riserva se le foto non arrivano, premio solo da memory_win', /api\('deck'\)/.test(PAGE) && /DECK = ok\.length>=CONFIG\.coppie \? ok\.slice\(0,CONFIG\.coppie\) : RISERVA/.test(PAGE) && /api\('memory_win'\)/.test(PAGE));
 t('141 pagina: contatore dei punti con arrivo garantito (non dipende dai fotogrammi)', /node\._end=setTimeout\(\(\)=>\{ if\(node\._to===to\) node\.textContent=to; \},900\)/.test(PAGE));
-t('142 pagina: la Mimi\' e\' un segnaposto unico che build.mjs riempie da src/mimi.webp', PAGE.split('__MIMI_DATA_URI__').length === 2 && /html\.split\(MIMI_TOKEN\)\.length !== 2/.test(BUILD) && /readFileSync\(DIR \+ 'src\/mimi\.webp'\)\.toString\('base64'\)/.test(BUILD));
+t('142 pagina: la Mimi\' e\' un segnaposto unico che build.mjs riempie da src/mimi.webp', PAGE.split('__MIMI_DATA_URI__').length === 2 && BUILD.includes("['__MIMI_DATA_URI__', 'mimi.webp'],") && /if \(html\.split\(token\)\.length !== 2\) fail\(/.test(BUILD) && BUILD.includes("readFileSync(DIR + 'src/' + img).toString('base64')"));
 t('143 build: pagina di prima come default, nuova con ?v=2, {% endraw %} vietato nelle sorgenti', /searchParams\.get\("v"\) === "2"/.test(BUILD) && /v2 \? BODY : BODY_V1/.test(BUILD) && /\/\\\{%-\?\\s\*endraw\\s\*-\?%\\\}\/\.test\(html\)/.test(BUILD));
 t('144 la pagina di prima e\' conservata INTATTA per il rollback (impronta sha256 del file a fine riga LF)', createHash('sha256').update(PAGE_V1, 'utf8').digest('hex') === '38bfde203efcdf362e3e3cd6180c93cbe4f75cad4c6120a2e3708a7c29320d3b');
 t('145 pagina: niente emoji ne\' caratteri oltre U+2000 (tranne il puntino di sospensione)', ![...PAGE].some((ch) => ch.codePointAt(0) > 0x2000 && ch !== '…'));
@@ -352,7 +352,7 @@ const HARN = read('tests/loyalty_page_harness.mjs');
 const TSTPAGE = PAGE.slice(PAGE.indexOf('// === Tostiamo? (collab con Panini Galiano'), PAGE.indexOf('// === racconta la tua borsa'));
 t('181 Tostiamo? (21-10): un solo segnaposto dell\'atlante, riempito da build.mjs e dal banco con src/tostiamo.webp; la pagina di prima non lo ha',
   PAGE.split('__TOSTIAMO_DATA_URI__').length === 2 && !PAGE_V1.includes('__TOSTIAMO_DATA_URI__')
-  && /html\.split\(TOSTIAMO_TOKEN\)\.length !== 2/.test(BUILD) && BUILD.includes("readFileSync(DIR + 'src/tostiamo.webp')")
+  && BUILD.includes("['__TOSTIAMO_DATA_URI__', 'tostiamo.webp'],") && /if \(html\.split\(token\)\.length !== 2\) fail\(/.test(BUILD)
   && HARN.includes("readFileSync(SRC + 'tostiamo.webp')") && readdirSync(ROOT + 'supabase/functions/loyalty-page/src').includes('tostiamo.webp'));
 t('182 Tostiamo?: i punti passano SOLO da winGame (memory_win, cancello una al giorno), nessuna azione nuova e nessun numero di punti deciso dal gioco',
   TSTPAGE.length > 2000 && !/api\(/.test(TSTPAGE) && TSTPAGE.includes("if(vinta){ TST.attesa=true; winGame('tstModal', 'Che toast! Brava.').finally(()=>{ TST.attesa=false; }); } else closeModal('tstModal');")
@@ -427,5 +427,41 @@ t('199 handler: 401 repeated_param e conteggio in health_log k loyalty_proxy_par
 t('200 handler: lettura del conteggio fallita = nessuna scrittura (Regola 20a), e la telemetria non blocca il 401',
   /if \(hlErr\) console\.error\('loyalty-proxy: lettura health_log fallita', hlErr\.message\);\s*\n\s*else \{/.test(P)
   && /catch \(e\) \{ console\.error\('loyalty-proxy: health_log', String\(e\)\); \}\s*\n\s*return json\(\{ error: 'repeated_param' \}, 401\)/.test(P));
+console.log('\n== v17 (09-12): veste di Natale 2026 "Mimi\' sotto la neve", migr 0236 ==');
+const M236 = read('supabase/migrations/0236_loyalty_xmas_flag.sql').replace(/^\s*--.*$/gm, '').trim();
+t('201 0236: il flag nasce spento e non sovrascrive un valore gia\' scritto; nient\'altro nella migrazione',
+  M236 === "insert into app_flags (key, value) values ('loyalty_xmas_enabled', 'false') on conflict (key) do nothing;");
+const STB = P.slice(P.indexOf("if (action === 'state') {"), P.indexOf("if (action === 'coccola' || action === 'memory_win') {"));
+t('202 proxy v17: natale dal flag a valore (readFlagFor), solo prima di NATALE_FINO, illeggibile = spento e mai un 503; booleano vero solo per true',
+  /const NATALE_FINO = '2027-01-07';/.test(P) && STB.includes("const xmas = oggi < NATALE_FINO ? readFlagFor('loyalty_xmas_enabled').catch(() => null) : Promise.resolve(false);")
+  && STB.includes('natale: natale === true,') && !/natale === null[^\n]*503|if \(natale/.test(STB)
+  && STB.indexOf('if (points === null || mimi === null) return json') > STB.indexOf('await Promise.all'));
+const NAT = PAGE.slice(PAGE.indexOf('// === Natale 2026'), PAGE.indexOf('  function render(){'));
+t('203 pagina: la veste si accende solo con state.natale === true E la data di Roma prima del 7 gennaio 2027; senza Intl (OGGI vuoto) resta spenta',
+  NAT.length > 1500 && /function nataleOn\(\)\{ return !!\(S && S\.natale===true && OGGI && OGGI<NATALE\.fino\); \}/.test(NAT) && /fino:'2027-01-07'/.test(NAT));
+t('204 pagina: il Natale e\' solo grafica: nessuna chiamata al server, nessun punto, nessuna scrittura sul dispositivo, testi con textContent',
+  !/api\(|fetch\(|localStorage|sessionStorage|document\.cookie|track\(|innerHTML/.test(NAT) && /el\('nataleTesto'\)\.textContent/.test(NAT));
+t('205 pagina: render la chiama contenuta (un errore nasconde la card, mai la pagina) e prima del resto',
+  /try \{ renderNatale\(\); \} catch\(e\) \{ el\('natale'\)\.classList\.add\('hidden'\); \}/.test(PAGE));
+t('206 pagina: niente neve con riduzione del movimento o saveData; 8 fiocchi; via dopo 20 s; pausa a scheda nascosta; il CSS globale ferma comunque ogni animazione',
+  /if\(reduced \|\| \(c && c\.saveData\)\) return;/.test(NAT) && /neve:8, durata:20000/.test(NAT) && /visibilityState==='hidden'/.test(NAT)
+  && /\.pausa \.natale-card::before/.test(PAGE) && /@media \(prefers-reduced-motion:reduce\)\{\s*\*,\*::before,\*::after\{animation:none!important/.test(PAGE));
+t('207 pagina: Caveat caricato solo dentro la veste, ridotto alle lettere dell\'occhiello; fuori dal Natale nessun font nuovo',
+  NAT.includes("family=Caveat:wght@600&display=swap&text='+encodeURIComponent('Sotto la neve')") && (PAGE.match(/family=Caveat/g) || []).length === 1);
+t('208 immagini di Natale: un segnaposto ciascuna nella pagina nuova, riempito da build.mjs e dal banco, assenti nella pagina di prima, file in src/',
+  ['__NATALE_MIMI__', '__NATALE_REGALO__', '__NATALE_FIOCCO_STELLA__', '__NATALE_FIOCCO_CRISTALLO__'].every((k) => PAGE.split(k).length === 2 && !PAGE_V1.includes(k) && BUILD.includes("['" + k + "', ") && HARN.includes("['" + k + "', "))
+  && ['natale-mimi.webp', 'natale-regalo.webp', 'natale-fiocco-stella.webp', 'natale-fiocco-cristallo.webp'].every((f) => readdirSync(ROOT + 'supabase/functions/loyalty-page/src').includes(f)));
+t('209 pagina: card accessibile (titolo collegato, regalo decorativo, bottone alto 44 px) e la Mimi\' del saluto torna quella di sempre a veste spenta',
+  /<section id="natale" class="natale-card hidden" aria-labelledby="nataleTitolo">/.test(PAGE) && /<img id="nataleRegalo" alt="">/.test(PAGE)
+  && /\.natale-card \.btn\{[^}]*min-height:44px/.test(PAGE) && NAT.includes("el('mimi').querySelector('img').src = on ? NATALE.mimi : MIMI;"));
+t('202b proxy v17 (Gate 2 del 09-12): natale preso dalla promessa del flag, nella posizione giusta di Promise.all',
+  STB.includes('const [points, mimi, ward, , natale] = await Promise.all([readPoints(), readMimi(), wardrobe(), visit, xmas]);'));
+t('203b pagina (Gate 2 del 09-12): renderNatale decide con nataleOn, non con un controllo suo', /const on=nataleOn\(\), sec=el\('natale'\);/.test(NAT));
+t('204b pagina (Gate 2 del 09-12, B): "Usa i punti" solo con un premio leggibile, saldo sufficiente e nessun riscatto in attesa; premi non leggibili = testo neutro verso le regole',
+  NAT.includes("const stato = !(cost>0) ? 'nessuno' : attesa ? 'attesa' : p>=cost ? 'pronto' : 'manca';")
+  && NAT.includes(".some(x=>x.status==='pending')") && NAT.includes("el('nataleCtaTxt').textContent = stato==='pronto' ? 'Usa i punti'")
+  && NAT.includes("(stato==='pronto' || stato==='attesa') ? '#redeem' : '#regoleSec'") && (NAT.match(/'Trasformali in un regalo/g) || []).length === 1);
+t('204c pagina (Gate 2 del 09-12): il bottone porta anche il fuoco sulla sezione (tabindex -1 se manca)', NAT.includes("if(!dest.hasAttribute('tabindex')) dest.setAttribute('tabindex','-1');") && NAT.includes('dest.focus({ preventScroll:true });'));
+t('210 banco: tre scenari di Natale e lo stato finto porta natale', /natale:\s+base\(140, \{ natale: true \}\)/.test(MOCK) && /natale_pochi:/.test(MOCK) && /reply\(\{ natale: db\.natale === true, points: db\.points/.test(MOCK));
 console.log(`\nloyalty_guardie: ${ok} ok, ${ko} KO`);
 process.exit(ko ? 1 : 0);

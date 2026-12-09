@@ -309,6 +309,30 @@
   .sheet .btn{width:100%;margin-top:14px}
   .btnghost{background:none;border:none;color:var(--muted);font-size:14px;font-weight:600;margin-top:4px;padding:0 12px;min-height:44px;cursor:pointer;text-decoration:underline}
 
+  /* Natale 2026 "Mimi' sotto la neve" (09-12): solo con state.natale (flag loyalty_xmas_enabled) e fino al 6 gennaio
+     compreso. Card panna con le cuciture tratteggiate, lucine in alto (solo opacita'), neve dentro la card per 20 s,
+     regalo che dondola una volta sul bottone. Fuori dal Natale la sezione resta nascosta e nulla di questo si vede. */
+  .natale-card{position:relative;overflow:hidden;background:var(--paper);border-radius:20px;padding:44px 20px 22px;box-shadow:0 4px 16px rgba(43,18,21,.08);outline:1px dashed var(--red);outline-offset:-8px;text-align:center}
+  .natale-card::before,.natale-card::after{content:"";position:absolute;left:14px;right:14px;top:6px;height:26px;pointer-events:none;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='100' height='26'%3E%3Cpath d='M0 4Q25 14 50 4Q75 14 100 4' fill='none' stroke='%2323524C' stroke-width='1.5'/%3E%3Crect x='23' y='8' width='4' height='4' fill='%2323524C'/%3E%3Cellipse cx='25' cy='17' rx='4.5' ry='6' fill='%23F2BD00'/%3E%3C/svg%3E") 50% 0/100px 26px repeat-x;animation:luce 2.4s ease-in-out infinite}
+  .natale-card::after{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='100' height='26'%3E%3Crect x='73' y='8' width='4' height='4' fill='%2323524C'/%3E%3Cellipse cx='75' cy='17' rx='4.5' ry='6' fill='%23E10A0A'/%3E%3C/svg%3E");animation-delay:-1.2s}
+  @keyframes luce{0%,100%{opacity:.5}50%{opacity:1}}
+  .natale-card .occhiello{font-family:"Caveat",var(--display);font-weight:600;font-size:24px;line-height:1.1;color:var(--red-deep)}
+  .natale-card h2{font-family:var(--body);font-weight:700;font-size:26px;line-height:32px;margin:4px 0 8px;color:var(--ink)}
+  .natale-card h2 b{color:var(--red);font-variant-numeric:tabular-nums}
+  .natale-card p.t{font-size:15px;line-height:22px;color:var(--ink);max-width:30ch;margin:0 auto;text-wrap:balance}
+  .natale-card .btn{display:inline-flex;align-items:center;gap:8px;min-height:44px;margin-top:16px;padding:10px 24px 10px 16px;font-size:14px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;position:relative;z-index:1}
+  .natale-card .btn:hover{background:var(--red-deep)}
+  .natale-card .btn img{width:28px;height:auto;display:block}
+  .natale-card .btn:hover img,.natale-card .btn.dondola img{animation:dondola .6s ease-in-out 1}
+  @keyframes dondola{0%,100%{transform:rotate(0)}25%{transform:rotate(-6deg)}75%{transform:rotate(6deg)}}
+  .natale-neve{position:absolute;inset:0;pointer-events:none;transition:opacity 1s}
+  .natale-neve i{position:absolute;top:-24px;animation:cade linear infinite;will-change:transform}
+  .natale-neve i::before{content:"";display:block;width:100%;height:100%;background:var(--f) center/contain no-repeat;animation:ondeggia 3.5s ease-in-out infinite alternate;will-change:transform}
+  @keyframes cade{to{transform:translateY(420px)}}
+  @keyframes ondeggia{from{transform:translateX(-20px)}to{transform:translateX(20px)}}
+  .pausa .natale-card::before,.pausa .natale-card::after,.pausa .natale-neve i,.pausa .natale-neve i::before{animation-play-state:paused}
+  @media (min-width:420px){ .natale-card h2{font-size:30px;line-height:36px} .natale-card .occhiello{font-size:28px} }
+
   @media (max-width:359px){ .says{min-height:calc(5.4em + 23px)} }   /* a 320 una frase arriva a quattro righe */
   @media (min-width:360px){ .hero-mimi,.sk-hero img{width:168px} }
   @media (min-width:420px){ .hero-mimi,.sk-hero img{width:186px} .hello{font-size:50px} }
@@ -350,6 +374,13 @@
       </div>
       <button class="hero-mimi tap" id="mimi" type="button" aria-describedby="mood"><img data-mimi alt=""></button>
     </div>
+
+    <section id="natale" class="natale-card hidden" aria-labelledby="nataleTitolo">
+      <p class="occhiello">Sotto la neve</p>
+      <h2 id="nataleTitolo">Hai <b id="natalePts">0</b> punti Mimì</h2>
+      <p class="t" id="nataleTesto"></p>
+      <a class="btn" id="nataleCta" href="#redeem"><img id="nataleRegalo" alt=""><span id="nataleCtaTxt">Usa i punti</span></a>
+    </section>
 
     <div id="evento" class="note hidden" role="status"></div>
     <div id="bday" class="note hidden"></div>
@@ -613,10 +644,63 @@
   function reward0(){ const rd=S && S._rewards; return (rd && Array.isArray(rd.rewards) && rd.rewards.length) ? rd.rewards[0] : null; }   // primo premio attivo (oggi 'amica12')
   function percento(o){ return (o && (o.kind==null || o.kind==='percentage') && Number(o.value)>0) ? Number(o.value) : 0; }           // "%" solo per un premio a percentuale; 0 = premio di altro tipo
 
+  // === Natale 2026 "Mimi' sotto la neve" (09-12) ===
+  // Acceso solo se il server dice natale:true (flag loyalty_xmas_enabled, anche per un solo cliente) E la data di Roma e'
+  // prima del 7 gennaio 2027: dal 7 la pagina torna quella di sempre anche a flag dimenticato acceso. Solo grafica: nessuna
+  // chiamata, nessun punto, nessuna scrittura. Il font Caveat si carica solo qui, ridotto alle lettere dell'occhiello.
+  const NATALE = { fino:'2027-01-07', mimi:'__NATALE_MIMI__', regalo:'__NATALE_REGALO__', fiocchi:['__NATALE_FIOCCO_STELLA__','__NATALE_FIOCCO_CRISTALLO__'], neve:8, durata:20000 };
+  let nataleVestita=false;
+  function nataleOn(){ return !!(S && S.natale===true && OGGI && OGGI<NATALE.fino); }
+  function renderNatale(){
+    const on=nataleOn(), sec=el('natale');
+    sec.classList.toggle('hidden', !on);
+    el('mimi').querySelector('img').src = on ? NATALE.mimi : MIMI;
+    if(!on) return;
+    // Gate 2 del 09-12 (B): "Usa i punti" solo se un premio c'e' davvero e si puo' ritirare adesso. Premi non leggibili
+    // (o spenti) e riscatto in attesa non sono "pronto": la card non manda mai a una sezione senza bottone.
+    const p=S.points||0, rw=reward0(), cost=rw ? Number(rw.cost_points) : 0;
+    const attesa=((S._rewards && S._rewards.redemptions) || []).some(x=>x.status==='pending');
+    const stato = !(cost>0) ? 'nessuno' : attesa ? 'attesa' : p>=cost ? 'pronto' : 'manca';
+    const manca = stato==='manca' ? cost-p : 0;
+    el('natalePts').textContent=p; el('nataleTitolo').lastChild.textContent = p===1 ? ' punto Mimì' : ' punti Mimì';
+    el('nataleTesto').textContent = stato==='pronto' ? 'Trasformali in un regalo, per lei o per te.'
+      : stato==='attesa' ? 'Il tuo codice sta arrivando: poi diventa un regalo, per lei o per te.'
+      : stato==='manca' ? 'Ancora '+manca+(manca===1?' punto':' punti')+' e diventano un regalo, per lei o per te.'
+      : 'Ogni punto ti avvicina a un regalo, per lei o per te.';
+    el('nataleCtaTxt').textContent = stato==='pronto' ? 'Usa i punti' : stato==='attesa' ? 'Vedi i tuoi punti' : 'Come prendi i punti';
+    el('nataleCta').setAttribute('href', (stato==='pronto' || stato==='attesa') ? '#redeem' : '#regoleSec');
+    if(nataleVestita) return;
+    nataleVestita=true;
+    el('nataleRegalo').src=NATALE.regalo;
+    const f=document.createElement('link'); f.rel='stylesheet'; f.href='https://fonts.googleapis.com/css2?family=Caveat:wght@600&display=swap&text='+encodeURIComponent('Sotto la neve'); document.head.appendChild(f);
+    el('nataleCta').addEventListener('click', ev=>{
+      const b=ev.currentTarget, dest=el((b.getAttribute('href')||'#redeem').slice(1));
+      b.classList.remove('dondola'); void b.offsetWidth; b.classList.add('dondola'); setTimeout(()=>b.classList.remove('dondola'), 650);
+      if(!dest) return;
+      ev.preventDefault();
+      dest.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block:'start' });
+      if(!dest.hasAttribute('tabindex')) dest.setAttribute('tabindex','-1');   // il fuoco segue lo scorrimento (lettori di schermo, tastiera)
+      dest.focus({ preventScroll:true });
+    });
+    document.addEventListener('visibilitychange', ()=>{ document.body.classList.toggle('pausa', document.visibilityState==='hidden'); });
+    const c=navigator.connection;
+    if(reduced || (c && c.saveData)) return;
+    const box=document.createElement('div'); box.className='natale-neve'; box.setAttribute('aria-hidden','true');
+    for(let i=0;i<NATALE.neve;i++){
+      const z=Math.round(10+Math.random()*12), q=document.createElement('i');
+      q.style.cssText='left:'+(Math.random()*92).toFixed(1)+'%;width:'+z+'px;height:'+z+'px;opacity:'+(0.5+Math.random()*0.4).toFixed(2)+';animation-duration:'+(10+Math.random()*6).toFixed(1)+'s;animation-delay:-'+(Math.random()*10).toFixed(1)+'s';
+      q.style.setProperty('--f','url('+NATALE.fiocchi[i%NATALE.fiocchi.length]+')');
+      box.appendChild(q);
+    }
+    sec.insertBefore(box, sec.firstChild);
+    setTimeout(()=>{ box.style.opacity='0'; setTimeout(()=>box.remove(), 1100); }, NATALE.durata);
+  }
+
   function render(){
     el('loading').classList.add('hidden'); el('gate').classList.add('hidden'); el('app').classList.remove('hidden');
     const p = S.points||0;
     countUp(el('pts'), p);
+    try { renderNatale(); } catch(e) { el('natale').classList.add('hidden'); }   // contenuta: solo grafica, mai la pagina
     renderRedeem(); renderCodes(); renderBonus2(); renderBirthday(); renderProfile(); renderRules();
     try { renderUgc(); } catch(e) { el('ugcSec').classList.add('hidden'); }                // contenuta: se un dato e' storto sparisce la sezione, non la pagina
     // Mimi' e le azioni del giorno

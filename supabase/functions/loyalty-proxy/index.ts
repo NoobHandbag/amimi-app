@@ -1,4 +1,6 @@
-// loyalty-proxy v16 — punti fedelta' + stato di Mimi con identita' Shopify via App Proxy (niente secondo login).
+// loyalty-proxy v17 — punti fedelta' + stato di Mimi con identita' Shopify via App Proxy (niente secondo login).
+// v17 (2026-12-09, Natale 2026 "Mimi' sotto la neve"): `state` porta anche `natale` (boolean) dal flag a valore
+//    loyalty_xmas_enabled, solo prima del 7 gennaio 2027 di Roma. Additivo: una pagina che non lo legge non cambia.
 // v16 (2026-11-04): i parametri che Shopify aggiunge e firma (`logged_in_customer_id`, `path_prefix`, `shop`,
 //    `timestamp`) devono comparire una volta sola. Una richiesta firmata con uno di questi ripetuto risponde 401
 //    `repeated_param` prima di leggerne il valore, e conta nella riga del giorno `health_log` k `loyalty_proxy_param`
@@ -124,6 +126,8 @@ const RATE_LIMIT_SEC = 30;    // 1 partita ogni 30s per cliente
 // premi fissi Mimi (design brief v5, decisioni owner 24-07)
 const PREMIO_COCCOLA = 5;
 const PREMIO_MEMORY = 5;
+// v17: ultimo giorno della veste di Natale = il giorno prima di questa data (romeToday, YYYY-MM-DD)
+const NATALE_FINO = '2027-01-07';
 
 const SHOP = 'amimi-10000';
 const API_VERSION = '2026-07';   // Admin API (solo ripiego guardaroba): stabile fino al 2027-07, ripinnare ogni trimestre (LOYALTY_RUNBOOK §10)
@@ -407,10 +411,15 @@ Deno.serve(async (req) => {
     const oggi = romeToday();
     // v11: visita registrata in loyalty_visits (idempotente per cliente e giorno, migr 0137): telemetria, mai bloccante
     const visit = sb.rpc('loyalty_visit', { p_customer: customerId, p_day: oggi }).then(() => null, () => null);
-    const [points, mimi, ward] = await Promise.all([readPoints(), readMimi(), wardrobe(), visit]);
+    // v17 (Natale 2026, 09-12): veste natalizia della pagina dietro il flag a valore loyalty_xmas_enabled ('true', 'false'
+    // o una lista di shopify_customer_id per provarla prima). Solo grafica: illeggibile = spenta, mai un 503; dal
+    // 2027-01-07 di Roma spenta anche a flag acceso. La pagina rifa' lo stesso controllo di data.
+    const xmas = oggi < NATALE_FINO ? readFlagFor('loyalty_xmas_enabled').catch(() => null) : Promise.resolve(false);
+    const [points, mimi, ward, , natale] = await Promise.all([readPoints(), readMimi(), wardrobe(), visit, xmas]);
     // 2026-09-13 (sweep incidente doppioni): saldo o stato Mimi non letti = 503, non un profilo finto (0 punti, tutto disponibile)
     if (points === null || mimi === null) return json({ error: 'read_failed' }, 503);
     return json({
+      natale: natale === true,
       points,
       nanna: mimi.nanna,
       coccola_disponibile: mimi.last_coccola !== oggi,
