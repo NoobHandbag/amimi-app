@@ -1,0 +1,89 @@
+{% comment %}
+  Amimi Natale 2026, blocco app embed ("Mimi' sotto la neve"). Nessun file del tema toccato: CSS e JS sono qui, inline.
+  - Pagina prodotto: niente, nemmeno lo script. Checkout: fuori dal tema.
+  - Neve: solo in home, sul primo schermo (contenitore assoluto in cima alla pagina, alto 100vh), 10 fiocchi (6 sotto
+    750 px), via dopo 20 s o allo scroll oltre il primo schermo. Niente fiocchi con riduzione del movimento o saveData.
+  - Lucine: filo sopra il totale, nel cassetto e nella pagina carrello, solo CSS (pseudo-elementi su [data-merge],
+    quindi sopravvivono al ridisegno del carrello). Animano solo l'opacita'; con riduzione del movimento restano accese.
+  - Fine: dal 7 gennaio 2027 00:00 di Roma (1799276400). Il controllo vero e' nel JS (una pagina in cache puo' avere un
+    'now' vecchio); quello in Liquid toglie anche l'HTML appena la cache si rinnova.
+{% endcomment %}
+{%- assign amx_ora = 'now' | date: '%s' | plus: 0 -%}
+{%- if template.name != 'product' and amx_ora < 1799276400 -%}
+<style>
+.amx-neve{position:absolute;top:0;left:0;width:100%;height:100vh;overflow:hidden;pointer-events:none;z-index:1;transition:opacity 1s}
+.amx-neve i{position:absolute;top:-24px;animation:amx-cade linear infinite;will-change:transform}
+.amx-neve i:before{content:"";display:block;width:100%;height:100%;background:var(--f) center/contain no-repeat;animation:amx-ondeggia 3.5s ease-in-out infinite alternate;will-change:transform}
+@keyframes amx-cade{to{transform:translateY(calc(100vh + 48px))}}
+@keyframes amx-ondeggia{from{transform:translateX(-20px)}to{transform:translateX(20px)}}
+{%- if block.settings.lucine %}
+.amx-on [data-merge=footer],.amx-on [data-merge=total]{position:relative}
+.amx-on [data-merge=footer]:before,.amx-on [data-merge=total]:before,.amx-on [data-merge=footer]:after,.amx-on [data-merge=total]:after{content:"";position:absolute;left:0;right:0;top:-19px;height:18px;pointer-events:none;background:radial-gradient(3.5px 5px at 6.25% 11px,#F2BD00 90%,#0000),radial-gradient(3.5px 5px at 31.25% 11px,#F2BD00 90%,#0000),radial-gradient(3.5px 5px at 56.25% 11px,#F2BD00 90%,#0000),radial-gradient(3.5px 5px at 81.25% 11px,#F2BD00 90%,#0000),url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 400 8' preserveAspectRatio='none'%3E%3Cpath d='M0 1Q25 9 50 1Q75 9 100 1Q125 9 150 1Q175 9 200 1Q225 9 250 1Q275 9 300 1Q325 9 350 1Q375 9 400 1' fill='none' stroke='%2323524C' stroke-width='1.5' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E") 0 0/100% 8px no-repeat;animation:amx-luce 2.4s ease-in-out infinite}
+.amx-on [data-merge=footer]:after,.amx-on [data-merge=total]:after{background:radial-gradient(3.5px 5px at 18.75% 11px,#E10A0A 90%,#0000),radial-gradient(3.5px 5px at 43.75% 11px,#E10A0A 90%,#0000),radial-gradient(3.5px 5px at 68.75% 11px,#E10A0A 90%,#0000),radial-gradient(3.5px 5px at 93.75% 11px,#E10A0A 90%,#0000);animation-delay:-1.2s}
+@keyframes amx-luce{0%,100%{opacity:.5}50%{opacity:1}}
+{%- endif %}
+.amx-pausa .amx-neve i,.amx-pausa .amx-neve i:before,.amx-pausa [data-merge=footer]:before,.amx-pausa [data-merge=total]:before,.amx-pausa [data-merge=footer]:after,.amx-pausa [data-merge=total]:after{animation-play-state:paused}
+@media (prefers-reduced-motion:reduce){.amx-neve{display:none}.amx-on [data-merge=footer]:before,.amx-on [data-merge=total]:before,.amx-on [data-merge=footer]:after,.amx-on [data-merge=total]:after{animation:none;opacity:1}}
+</style>
+<script
+  data-neve="{% if template.name == 'index' and block.settings.neve %}1{% endif %}"
+  data-fiocchi="{{ 'fiocco-stella-rosso.png' | asset_url }} {{ 'fiocco-cristallo-panna.png' | asset_url }} {{ 'fiocco-punto-panna.png' | asset_url }} {{ 'fiocco-cristallo-rosso.png' | asset_url }} {{ 'fiocco-stella-panna.png' | asset_url }}"
+>
+(function (d, w) {
+  var s = d.currentScript, h = d.documentElement;
+  if (Date.now() >= 1799276400000) return;
+  h.classList.add('amx-on');
+  d.addEventListener('visibilitychange', function () { h.classList.toggle('amx-pausa', d.hidden); });
+  var c = navigator.connection;
+  if (!s || !s.dataset.neve || w.matchMedia('(prefers-reduced-motion: reduce)').matches || (c && c.saveData)) return;
+  function neve() {
+    var b = d.createElement('div'), f = s.dataset.fiocchi.split(' '), n = w.innerWidth < 750 ? 6 : 10, r = Math.random, i, p, z, fatto;
+    b.className = 'amx-neve';
+    b.setAttribute('aria-hidden', 'true');
+    for (i = 0; i < n; i++) {
+      p = d.createElement('i');
+      z = Math.round(10 + r() * 12);
+      p.style.cssText = 'left:' + (r() * 96).toFixed(1) + '%;width:' + z + 'px;height:' + z + 'px;opacity:' + (0.5 + r() * 0.4).toFixed(2)
+        + ';animation-duration:' + (10 + r() * 6).toFixed(1) + 's;animation-delay:-' + (r() * 10).toFixed(1) + 's;--f:url(' + f[i % f.length] + ')';
+      b.appendChild(p);
+    }
+    d.body.appendChild(b);
+    function via() {
+      if (fatto) return;
+      fatto = 1;
+      w.removeEventListener('scroll', sc);
+      b.style.opacity = 0;
+      setTimeout(function () { b.remove(); }, 1100);
+    }
+    function sc() { if (w.scrollY > w.innerHeight) via(); }
+    w.addEventListener('scroll', sc, { passive: true });
+    setTimeout(via, 20000);
+  }
+  function avvia() { (w.requestIdleCallback || setTimeout)(neve); }
+  if (d.readyState === 'complete') avvia(); else w.addEventListener('load', avvia);
+})(document, window);
+</script>
+{%- endif -%}
+
+{% schema %}
+{
+  "name": "Amimi Natale",
+  "target": "body",
+  "settings": [
+    {
+      "type": "checkbox",
+      "id": "neve",
+      "label": "Neve in home",
+      "info": "Fiocchi leggeri sul primo schermo della home, per 20 secondi.",
+      "default": true
+    },
+    {
+      "type": "checkbox",
+      "id": "lucine",
+      "label": "Lucine nel carrello",
+      "info": "Un filo di lucine sopra il totale, nel cassetto e nella pagina carrello.",
+      "default": true
+    }
+  ]
+}
+{% endschema %}
