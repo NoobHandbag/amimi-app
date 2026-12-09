@@ -1,4 +1,5 @@
--- 0234_commissioni_reali_lug_nov.sql (2026-12-09, PREPARATA, da applicare SOLO con l'OK esplicito di Dan in chat)
+-- 0235_commissioni_reali_lug_nov.sql (2026-12-09, PREPARATA, da applicare SOLO con l'OK esplicito di Dan in chat)
+-- Numero 0235: la 0234 e' presa da amimi-app#247 (cs_reopen_skip_closure, non ancora applicata). Se #247 cambia numero, questa resta 0235.
 --
 -- Audit 2026-12, azione B22 (decisione 7 del piano): da luglio shopify-sync scrive payment_fees come stima
 -- -(lordo x 2,2% + 0,25) (shopify-sync/index.ts:374) e il resync non la riscrive mai (righe 247 e 479 aggiornano altri
@@ -23,7 +24,7 @@
 -- lug-nov cambiano solo le chiavi attese; (4) ce_snapshots non toccati (gen-giu chiusi, nessun ordine di quei mesi).
 -- Rollback: update dai before di change_log con chi = 'commissioni-reali-lug-nov-2026-12-09'.
 
-create temp table _fee0234 on commit drop as
+create temp table _fee0235 on commit drop as
 select split_part(t, ':', 1) as order_number, split_part(t, ':', 2)::numeric as fee_reale
   from string_to_table(
     '1434:2.53;1435:1.69;1436:4.43;1437:5.11;1438:1.86;1439:2.30;1440:2.53;1441:6.34;1442:3.13;1443:1.45;' ||
@@ -101,37 +102,37 @@ select split_part(t, ':', 1) as order_number, split_part(t, ':', 2)::numeric as 
     '2225:4.48;2226:2.82;2227:3.29'
   , ';') t;
 
-create temp table _ord0234 on commit drop as
+create temp table _ord0235 on commit drop as
 select o.id, o.order_id, o.year, o.month, o.gross_total, o.payment_fees as prima, -f.fee_reale as dopo
   from shopify_orders o
-  join _fee0234 f on f.order_number = o.order_number
+  join _fee0235 f on f.order_number = o.order_number
  where o.year = 2026 and o.month between 7 and 11;
 
-create temp table _ce0234 on commit drop as
+create temp table _ce0235 on commit drop as
 select 'amimi'::text ce, year, month, to_jsonb(a) j from v_ce_amimi_summary a
 union all
 select 'totale', year, month, to_jsonb(t) from v_ce_totale t;
 
-create temp table _inv0234 on commit drop as
+create temp table _inv0235 on commit drop as
 select md5(coalesce(string_agg(t::text, '|' order by t.codice_norm), '')) h
   from (select codice_norm, giacenza_attuale from v_inventory) t;
 
-create temp table _snap0234 on commit drop as
+create temp table _snap0235 on commit drop as
 select md5(coalesce(string_agg(s::text, '|' order by s.ce, s.year, s.month), '')) h from ce_snapshots s;
 
 do $$
 declare v_n int; v_diff text;
 begin
   select count(*) into v_n from shopify_orders where year = 2026 and month between 7 and 11;
-  if v_n <> 794 or (select count(*) from _ord0234) <> 794 then
-    raise exception '0234: attesi 794 ordini lug-nov tutti abbinati, trovati % ordini e % abbinati', v_n, (select count(*) from _ord0234);
+  if v_n <> 794 or (select count(*) from _ord0235) <> 794 then
+    raise exception '0235: attesi 794 ordini lug-nov tutti abbinati, trovati % ordini e % abbinati', v_n, (select count(*) from _ord0235);
   end if;
-  select count(*) into v_n from _ord0234 where prima <> -round(gross_total * 0.022 + 0.25, 2);
-  if v_n <> 0 then raise exception '0234: % ordini non hanno piu'' la stima 2,2%% + 0,25: qualcuno li ha cambiati', v_n; end if;
+  select count(*) into v_n from _ord0235 where prima <> -round(gross_total * 0.022 + 0.25, 2);
+  if v_n <> 0 then raise exception '0235: % ordini non hanno piu'' la stima 2,2%% + 0,25: qualcuno li ha cambiati', v_n; end if;
   select string_agg(month || '=' || s, ' ' order by month) into v_diff
-    from (select month, -sum(dopo) s from _ord0234 group by month) x;
+    from (select month, -sum(dopo) s from _ord0235 group by month) x;
   if v_diff <> '7=557.27 8=243.44 9=464.20 10=556.97 11=863.35' then
-    raise exception '0234: totali reali per mese diversi dalla misura del 09-12: %', v_diff;
+    raise exception '0235: totali reali per mese diversi dalla misura del 09-12: %', v_diff;
   end if;
 end $$;
 
@@ -140,11 +141,11 @@ select 'shopify_orders', order_id, 'update',
        jsonb_build_object('payment_fees', prima, 'year', year, 'month', month),
        jsonb_build_object('payment_fees', dopo, 'fonte', 'export corrispettivi Shopify Payments + PayPal'),
        'commissioni-reali-lug-nov-2026-12-09', 'claude-code-migration'
-  from _ord0234
+  from _ord0235
  where prima <> dopo;
 
 update shopify_orders o set payment_fees = t.dopo
-  from _ord0234 t
+  from _ord0235 t
  where o.id = t.id and o.payment_fees <> t.dopo;
 
 do $$
@@ -152,7 +153,7 @@ declare v_diff text; v_fuori text;
 begin
   -- mesi fuori da lug-nov: identici al centesimo
   select string_agg(p.ce || '-' || p.year || '-' || p.month || ' ' || k, ', ') into v_fuori
-    from _ce0234 p
+    from _ce0235 p
     join (select 'amimi'::text ce, year, month, to_jsonb(a) j from v_ce_amimi_summary a
           union all
           select 'totale', year, month, to_jsonb(t) from v_ce_totale t) l
@@ -161,12 +162,12 @@ begin
    where not (p.year = 2026 and p.month between 7 and 11)
      and (l.j -> k) is distinct from (p.j -> k)
      and not (jsonb_typeof(p.j -> k) = 'number' and abs((l.j->>k)::numeric - (p.j->>k)::numeric) <= 0.005);
-  if v_fuori is not null then raise exception '0234: si e'' mosso un mese fuori da lug-nov: %', v_fuori; end if;
+  if v_fuori is not null then raise exception '0235: si e'' mosso un mese fuori da lug-nov: %', v_fuori; end if;
 
   -- mesi lug-nov: solo le chiavi attese, coi delta attesi
   select string_agg(p.ce || '-' || p.month || ':' || k || ' ' || round((l.j->>k)::numeric - (p.j->>k)::numeric, 2), ', '
                     order by p.ce, p.month, k) into v_diff
-    from _ce0234 p
+    from _ce0235 p
     join (select 'amimi'::text ce, year, month, to_jsonb(a) j from v_ce_amimi_summary a
           union all
           select 'totale', year, month, to_jsonb(t) from v_ce_totale t) l
@@ -176,14 +177,14 @@ begin
      and jsonb_typeof(p.j -> k) = 'number'
      and abs((l.j->>k)::numeric - (p.j->>k)::numeric) > 0.005;
   if v_diff is distinct from 'amimi-7:commissioni -105.17, amimi-7:mc1 -105.17, amimi-7:mc2 -105.17, amimi-8:commissioni -36.45, amimi-8:mc1 -36.45, amimi-8:mc2 -36.45, amimi-9:commissioni -81.09, amimi-9:mc1 -81.09, amimi-9:mc2 -81.09, amimi-10:commissioni -103.60, amimi-10:mc1 -103.60, amimi-10:mc2 -103.60, amimi-11:commissioni -187.51, amimi-11:mc1 -187.51, amimi-11:mc2 -187.51, totale-7:commissioni -105.17, totale-7:mc1 -105.17, totale-7:mc2 -105.17, totale-8:commissioni -36.45, totale-8:mc1 -36.45, totale-8:mc2 -36.45, totale-9:commissioni -81.09, totale-9:mc1 -81.09, totale-9:mc2 -81.09, totale-10:commissioni -103.60, totale-10:mc1 -103.60, totale-10:mc2 -103.60, totale-11:commissioni -187.51, totale-11:mc1 -187.51, totale-11:mc2 -187.51' then
-    raise exception '0234: lug-nov non si muovono delle sole commissioni attese: %', coalesce(v_diff, '(nessuna differenza)');
+    raise exception '0235: lug-nov non si muovono delle sole commissioni attese: %', coalesce(v_diff, '(nessuna differenza)');
   end if;
 
   if (select md5(coalesce(string_agg(t::text, '|' order by t.codice_norm), '')) from (select codice_norm, giacenza_attuale from v_inventory) t)
-     <> (select h from _inv0234) then
-    raise exception '0234: le giacenze si sono mosse';
+     <> (select h from _inv0235) then
+    raise exception '0235: le giacenze si sono mosse';
   end if;
-  if (select md5(coalesce(string_agg(s::text, '|' order by s.ce, s.year, s.month), '')) from ce_snapshots s) <> (select h from _snap0234) then
-    raise exception '0234: ce_snapshots e'' cambiato';
+  if (select md5(coalesce(string_agg(s::text, '|' order by s.ce, s.year, s.month), '')) from ce_snapshots s) <> (select h from _snap0235) then
+    raise exception '0235: ce_snapshots e'' cambiato';
   end if;
 end $$;
