@@ -4,7 +4,9 @@
 // Postura = cs-api: l'Authorization porta l'access_token di un utente Supabase Auth reale (getUser: la anon key non e'
 // un utente), email del team (EMAIL_TEAM); solo allora un client service_role scrive. `chi` = selettore persona (B/G/A), che firma
 // la riga; il login no. Ogni azione scrive mat_events (before/after). Nessun DELETE: "non attivo" al posto di cancellare.
-// Regola 19: scrive SOLO mat_* (+ l'esito in ai_compila_log). Mai core, mai write-api, mai change_log.
+// Regola 19: scrive SOLO mat_*. Mai core, mai write-api, mai change_log.
+// 11-12-2026 (piano audit A2, migr 0237): tolti aiEsito e l'azione ai_esito; ai_compila_log non esiste piu' (0 righe
+// dalla nascita, la edge ai-compila e' stata cancellata l'08-12). ai_log_id e ai_modificato nel body si ignorano.
 // Regola 20: chiavi naturali con UNIQUE gia' a DB (migr 0140): "cerco e poi inserisco" e' un'ottimizzazione, la
 // garanzia e' l'indice; un 23505 e' "gia' presente" e si rilegge. Letture con error destrutturato, 503 e stop.
 // Flag mat_write_enabled (default OFF): a OFF ogni azione risponde {state:'off'} senza scrivere.
@@ -14,13 +16,12 @@
 //                     deposito_luogo?, condizioni_pagamento?, note?}                  -> {ok, id, creato}
 //   item_upsert      {supplier (nome) | supplier_id, categoria, materiale, articolo_fornitore?, colori[] (almeno uno, o [null]),
 //                     unita?, note?, offerta? {tipo, prezzo, prezzo_text, unita, disponibilita, min_ordine, lead_time, data,
-//                     documento_fonte, note}, ai_log_id?, ai_modificato?}            -> {ok, items:[{id, colore, creato}], offerte}
+//                     documento_fonte, note}}                                         -> {ok, items:[{id, colore, creato}], offerte}
 //   offer_add        {item_id, tipo?, prezzo?, prezzo_text?, unita?, disponibilita?, min_ordine?, lead_time?, data?,
 //                     documento_fonte?, note?}                                        -> {ok, id, creato}
 //   asset_add        {path (gia' nel bucket, sotto inbox/), tipo, titolo?, supplier_id, item_id?, materiale?, order_id?, fonte?}
 //                                                                                    -> {ok, id, creato}
 //   item_set_attivo  {item_id, attivo}                                               -> {ok}
-//   ai_esito         {ai_log_id, esito: confermato|modificato|scartato, ref_tabella?, ref_id?} -> {ok}
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 
 const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
@@ -98,11 +99,6 @@ async function handle(req: Request): Promise<Response> {
     return data ?? null;
   };
   const supplierByName = (nome: string) => findOne<{ id: string; nome: string }>(() => sb.from('mat_suppliers').select('id, nome').ilike('nome', nome).maybeSingle());
-  const aiEsito = async (logId: unknown, esito: string, refTab: string, refId: string) => {
-    const id = str(logId, 40);
-    if (!id || !UUID_RE.test(id)) return;
-    await sb.from('ai_compila_log').update({ esito, ref_tabella: refTab, ref_id: refId, esito_at: new Date().toISOString() }).eq('id', id);
-  };
 
   // ---------------------------------------------------------------- fornitore
   if (action === 'supplier_upsert') {
@@ -121,14 +117,12 @@ async function handle(req: Request): Promise<Response> {
       const { error } = await sb.from('mat_suppliers').update(patch).eq('id', ex.id);
       if (error) return json({ error: 'scrittura fallita: ' + error.message }, 500);
       await audit('supplier_update', 'mat_suppliers', String(ex.id), ex, patch);
-      await aiEsito(body.ai_log_id, body.ai_modificato ? 'modificato' : 'confermato', 'mat_suppliers', String(ex.id));
       return json({ ok: true, id: ex.id, creato: false });
     }
     const { data: ins, error } = await sb.from('mat_suppliers').insert({ nome, ...row, chi }).select('id').single();
     if (error && error.code === '23505') { const again = await supplierByName(nome); if (again) return json({ ok: true, id: again.id, creato: false }); }
     if (error) return json({ error: 'scrittura fallita: ' + error.message }, 500);
     await audit('supplier_insert', 'mat_suppliers', String(ins.id), null, { nome, ...row });
-    await aiEsito(body.ai_log_id, body.ai_modificato ? 'modificato' : 'confermato', 'mat_suppliers', String(ins.id));
     return json({ ok: true, id: ins.id, creato: true });
   }
 
@@ -208,7 +202,6 @@ async function handle(req: Request): Promise<Response> {
         }
       }
     }
-    await aiEsito(body.ai_log_id, body.ai_modificato ? 'modificato' : 'confermato', 'mat_items', items[0]?.id ?? '');
     return json({ ok: true, items, offerte, ...(offertaIgnorata ? { nota: 'offerta ignorata: senza prezzo, testo di prezzo o disponibilita\'' } : {}) });
   }
 
@@ -269,14 +262,6 @@ async function handle(req: Request): Promise<Response> {
     if (error) return json({ error: 'scrittura fallita: ' + error.message }, 500);
     await audit('item_set_attivo', 'mat_items', itemId, { attivo: ex.attivo }, { attivo });
     return json({ ok: true, attivo });
-  }
-
-  // ---------------------------------------------------------------- esito umano di una proposta AI (per la misura)
-  if (action === 'ai_esito') {
-    const esito = str(body.esito, 20);
-    if (!esito || !['confermato', 'modificato', 'scartato'].includes(esito)) return json({ error: 'esito non valido' }, 422);
-    await aiEsito(body.ai_log_id, esito, str(body.ref_tabella, 40) ?? '', str(body.ref_id, 80) ?? '');
-    return json({ ok: true });
   }
 
   return json({ error: 'unknown_action', action }, 422);

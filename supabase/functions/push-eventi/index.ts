@@ -50,6 +50,12 @@
 // v12 (2026-11-18, Dan): quarta persona Giovanni, responsabile del B2B (CHI_PERSONE, come CHI_AMMESSI di push-api v6 e il
 // check della migr 0197). Il suo riepilogo serale ha la sola riga B2B, la stessa di Benny (che resta com'era); le push dei
 // negozi gli arrivano dal tema negozi, predefinito per lui dalla 0197. Niente altro cambia.
+// v13 (2026-12-11, piano audit B15 seconda parte, chiesta da Dan in chat, migr 0238): sistema_giri_fermi (tema sistema,
+// evento di stato) quando un giro esterno a pg_cron si ferma: il trigger orario di amimi-ship che spinge gli stati TWS
+// (ultima riga health_log shipping_status oltre 135 minuti fa) o sales-guard acceso (ultima riga sales_* oltre 26 ore fa).
+// Stesse soglie della riga giri_fermi di push_eventi_salute (migr 0230), che dal 08-12 l'ha mostrata solo in Salute: tre
+// giorni verdi e l'unico warn era il fermo vero del 07-12. Una push per episodio (chiave sull'istante dell'ultima riga, come
+// cs_sync); di health_log si legge solo created_at, mai la label. Si LEGGE soltanto, come cs_sync.
 // Brief:Cowork12/_CLAUDE_CODE_INBOX/2026-10-18_BRIEF_push_eventi_per_profilo.md (decisioni di Dan del 18-10). Modulo push_*
 // (Regola 19, migr 0166): scrive SOLO push_eventi_inviati (il registro), push_eventi (ultimo_giro_at, baseline_at) e la sua
 // riga di telemetria in health_log (k = 'push_eventi', una per giorno UTC: Gate 3 del 18-10, un giro che fallisce deve
@@ -113,7 +119,7 @@ const TEMA_EVENTO: Record<string, string> = {
   spedizione_eccezione: 'spedizioni', sistema_cs_sync_fermo: 'sistema', riepilogo: 'riepilogo', attivita_team: 'attivita',
   premia_da_approvare: 'premia', premia_salute: 'sistema', sistema_senza_iscritti: 'sistema',
   chat_sollecito: 'assistenza', chat_sollecito_scala: 'assistenza_scala', chat_salute: 'sistema',
-  stock_fermo: 'magazzino',
+  stock_fermo: 'magazzino', sistema_giri_fermi: 'sistema',
 };
 function temaDi(daDb: unknown, evento: string): string {
   return typeof daDb === 'string' && TEMA_RE.test(daDb) ? daDb : (TEMA_EVENTO[evento] ?? '');
@@ -541,6 +547,38 @@ function msgCsSync(cands: Cand[]): Msg[] {
       testo: `Posta clienti ferma da ${durata(Number(c.rif.minuti) || 0)}: i messaggi nuovi non entrano in Assistenza.` }
     : { chiave: c.chiave, tema: TEMA_EVENTO.sistema_cs_sync_fermo, url: LINK_SALUTE, urgente: true, titolo: 'Posta clienti in errore',
       testo: 'La lettura della posta clienti e\' in errore: i messaggi nuovi potrebbero non entrare in Assistenza.' });
+}
+
+// sistema_giri_fermi (v13, 11-12): i giri che girano fuori da pg_cron e che, fermi, non scrivono niente. Soglie della 0230:
+// shipping_status oltre 135 minuti (giro orario al :10, due giri persi), sales-guard oltre 26 ore (una volta al giorno) e
+// solo se il suo flag e' acceso. Chiave sull'istante dell'ultima riga: uno stallo lungo fa UNA push, uno nuovo un'altra.
+// Nessuna riga mai vista: una push al giorno di Roma. Una riga piu' recente di `ora` non e' mai ferma. Istante = adesso
+// (come il riscatto fermo di premia_salute, Gate 2 del 03-11): con l'istante del superamento della soglia un fermo visto
+// oltre 6 ore dopo (accensione, push-eventi ripartito) finiva `saltato` vecchio e non avvisava mai; la chiave resta
+// sull'episodio, quindi niente doppioni.
+const GIRO_SPEDIZIONI_MIN = 135;
+const GIRO_SALES_MIN = 26 * 60;
+function candGiriFermi(o: { ship: Riga | null; sales: Riga | null; salesAcceso: boolean; ora: number }): Cand[] {
+  const out: Cand[] = [];
+  const giro = (nome: string, riga: Riga | null, soglia: number) => {
+    const t = msDi(riga?.created_at);
+    if (!Number.isFinite(t)) { out.push({ chiave: `giri:${nome}:mai:${dataRoma(o.ora)}`, ts: o.ora, rif: { giro: nome, minuti: '' } }); return; }
+    if (o.ora - t >= soglia * 60000) out.push({ chiave: `giri:${nome}:${new Date(t).toISOString()}`, ts: o.ora, rif: { giro: nome, minuti: String(Math.floor((o.ora - t) / 60000)) } });
+  };
+  giro('spedizioni', o.ship, GIRO_SPEDIZIONI_MIN);
+  if (o.salesAcceso) giro('sales', o.sales, GIRO_SALES_MIN);
+  return out;
+}
+function msgGiriFermi(cands: Cand[]): Msg[] {
+  return cands.map((c) => {
+    const da = c.rif.minuti ? ` da ${durata(Number(c.rif.minuti) || 0)}` : '';
+    const base = { chiave: c.chiave, tema: TEMA_EVENTO.sistema_giri_fermi, url: LINK_SALUTE };
+    return c.rif.giro === 'spedizioni'
+      ? { ...base, urgente: true, titolo: 'Stati delle spedizioni fermi',
+        testo: c.rif.minuti ? `Il giro TWS di amimi-ship non aggiorna gli stati delle spedizioni${da}. Dettaglio in Salute.` : 'Nessun giro degli stati delle spedizioni visto in Salute.' }
+      : { ...base, urgente: false, titolo: 'sales-guard fermo',
+        testo: c.rif.minuti ? `Il controllo vendite del mattino non gira${da}. Dettaglio in Salute.` : 'Nessun giro di sales-guard visto in Salute.' };
+  });
 }
 
 // premia_da_approvare (03-11, decisione di Dan): ogni look o recensione che entra in moderazione (loyalty_ugc in_revisione)
@@ -1149,7 +1187,8 @@ const FINALI = ['inviato', 'saltato', 'nessun_iscritto'];
 // sistema_senza_iscritti (06-11): un tema gia' senza telefoni all'accensione e' proprio il guasto da vedere. E chat_salute
 // (08-11, 8.6). I due solleciti della chat no: si accendono prima di chat_sito_enabled, nessun arretrato (8.3).
 // stock_fermo (09-11, v9): i prodotti gia' fermi all'accensione sono proprio la notizia (il 09-11 erano 11).
-const EVENTI_DI_STATO = ['sistema_cs_sync_fermo', 'premia_salute', 'sistema_senza_iscritti', 'chat_salute', 'stock_fermo'];
+// sistema_giri_fermi (11-12, v13): un giro gia' fermo all'accensione e' proprio la notizia.
+const EVENTI_DI_STATO = ['sistema_cs_sync_fermo', 'premia_salute', 'sistema_senza_iscritti', 'chat_salute', 'stock_fermo', 'sistema_giri_fermi'];
 type Reg = { id: number | string; chiave: string; stato: string; tentativi: number; updated_at: string };
 type Decisione = { cand: Cand; azione: 'nuovo' | 'ritenta' | 'salta' | 'fermo'; motivo: string; reg?: Reg };
 // prima accensione (baseline_at vuoto) o ripartenza: ultimo giro assente o di oltre 2 ore fa (evento spento e riacceso,
@@ -1556,6 +1595,27 @@ const EVENTI: Record<string, DefEvento> = {
     },
     componi: async (_sb, _ctx, _ev, cands) => msgCsSync(cands),
   },
+  sistema_giri_fermi: {
+    candidati: async (sb, ctx) => {
+      // solo l'istante, mai la label. sales-guard: la riga sales_* piu' recente, qualunque regola (come la 0230; una regola
+      // spenta in alert_rules non scrive la sua riga e non deve sembrare un giro fermo). shipping-status-sync riscrive la sua riga con delete e insert (come cs-sync, RF-1): se la
+      // prima lettura dice "fermo" si rilegge dopo la stessa pausa e decide la seconda.
+      const leggi = async (): Promise<Cand[]> => {
+        const { data: sd, error: sErr } = await retryOnce(() => sb.from('health_log').select('created_at').eq('k', 'shipping_status').order('created_at', { ascending: false }).limit(1));
+        if (sErr) throw new LetturaFallita('health_log shipping_status', sErr);
+        const { data: vd, error: vErr } = await retryOnce(() => sb.from('health_log').select('created_at').like('k', 'sales\\_%').order('created_at', { ascending: false }).limit(1));
+        if (vErr) throw new LetturaFallita('health_log sales', vErr);
+        return candGiriFermi({ ship: ((sd ?? []) as Riga[])[0] ?? null, sales: ((vd ?? []) as Riga[])[0] ?? null, salesAcceso: flagVero(ctx.flags.sales_guard_enabled), ora: ctx.ora });
+      };
+      let cands = await leggi();
+      if (cands.some((c) => c.rif.giro === 'spedizioni')) {
+        await sleep(RILETTURA_CS_SYNC_MS);
+        cands = await leggi();
+      }
+      return cands;
+    },
+    componi: async (_sb, _ctx, _ev, cands) => msgGiriFermi(cands),
+  },
   cs_urgente: {
     candidati: async (sb, ctx) => {
       const { data, error } = await retryOnce(() => sb.from('cs_events').select('id, conversation_id, azione, at, urgente:dettaglio->>urgente').in('azione', ['classify', 'urgenza_ricalcolo']).eq('dettaglio->>urgente', 'true').gte('at', dalle(ctx, FINESTRA_MS)).order('at', { ascending: false }).limit(LIMITE));
@@ -1821,7 +1881,7 @@ const EVENTI: Record<string, DefEvento> = {
 // 20 invii prima delle notizie per le clienti)
 // 09-11 (v9): stock_fermo dopo l'attivita' del team e prima dei promemoria di sistema (una push al giorno al massimo di
 // solito, e una sola lettura)
-const ORDINE = ['sistema_cs_sync_fermo', 'premia_salute', 'cs_urgente', 'chat_sollecito', 'chat_sollecito_scala', 'chat_salute', 'spedizione_eccezione', 'b2b_risposta_negozio', 'cs_cliente_ha_riscritto', 'premia_da_approvare', 'attivita_team', 'stock_fermo', 'sistema_senza_iscritti', 'riepilogo'];
+const ORDINE = ['sistema_cs_sync_fermo', 'sistema_giri_fermi', 'premia_salute', 'cs_urgente', 'chat_sollecito', 'chat_sollecito_scala', 'chat_salute', 'spedizione_eccezione', 'b2b_risposta_negozio', 'cs_cliente_ha_riscritto', 'premia_da_approvare', 'attivita_team', 'stock_fermo', 'sistema_senza_iscritti', 'riepilogo'];
 // pezzi fermi: il 09-11 erano 13 codici; oltre 200 la lettura ferma l'evento invece di tagliare l'elenco
 const LIMITE_FERMI = 200;
 
@@ -1986,7 +2046,7 @@ Deno.serve(async (req) => {
   }
 
   // 2) flag: whitelist esplicita (CONOSCENZA 02-08), lettura controllata
-  const { data: frows, error: fErr } = await retryOnce(() => sb.from('app_flags').select('key, value').in('key', ['push_eventi_enabled', 'push_enabled', 'lead_outreach_ai_enabled', 'loyalty_pool_min', 'chat_sollecito_ore', 'chat_orari', 'chat_controllo_home']).limit(10));
+  const { data: frows, error: fErr } = await retryOnce(() => sb.from('app_flags').select('key, value').in('key', ['push_eventi_enabled', 'push_enabled', 'lead_outreach_ai_enabled', 'loyalty_pool_min', 'chat_sollecito_ore', 'chat_orari', 'chat_controllo_home', 'sales_guard_enabled']).limit(10));
   if (fErr) return json({ ok: false, error: 'flag non leggibili, riprova' }, 503);
   const flags: Record<string, string> = {};
   for (const r of (frows ?? []) as { key: string; value: unknown }[]) flags[r.key] = typeof r.value === 'string' ? r.value : '';

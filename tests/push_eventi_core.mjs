@@ -65,7 +65,9 @@ const ESPORTA = ['APP_URL', 'LINK_ASSISTENZA', 'LINK_SALUTE', 'CHI_PERSONE', 'TE
   // 15-11 (v11): controllo giornaliero della home
   'modoControllo', 'ORA_CONTROLLO_MANCATO',
   // 09-11 (v9): pezzi fermi non in vendita
-  'candStockFermo', 'msgGruppoStockFermo'];
+  'candStockFermo', 'msgGruppoStockFermo',
+  // 11-12 (v13): giri esterni fermi
+  'candGiriFermi', 'msgGiriFermi', 'GIRO_SPEDIZIONI_MIN', 'GIRO_SALES_MIN'];
 // Gate 3 (18-10): il resto della edge (letture degli eventi, giro, run, salute, anteprima) ritagliato DAL SORGENTE e
 // guidato con un client finto che registra ogni chiamata. Tolti solo gli import e Deno.serve; inviaPush e sleep arrivano
 // dal test (sleep registra la pausa e non aspetta: la rilettura di cs_sync e il ritentativo restano veri, solo istantanei).
@@ -126,10 +128,10 @@ console.log('== base ==');
     && APP_URL === (SHARED.match(/export const APP_URL = '([^']+)'/) ?? [])[1] && LINK_ASSISTENZA === APP_URL + '#assistenza' && LINK_SALUTE === APP_URL + '#salute');
   const chiApi = (PUSH_API.match(/const CHI_AMMESSI = (\[[^\]]+\])/) ?? [])[1];
   t('2  CHI_PERSONE = CHI_AMMESSI di push-api (Ale, Bene, Ginevra, Giovanni dal 18-11)', JSON.stringify(CHI_PERSONE) === '["Ale","Bene","Ginevra","Giovanni"]' && chiApi === "['Ale', 'Bene', 'Ginevra', 'Giovanni']", chiApi);
-  t('3  temi del contratto: negozi, assistenza (x2), spedizioni, sistema, riepilogo, dalla 0168 del 21-10 attivita, dalla 0183 del 03-11 premia e sistema, dalla 0185 del 06-11 sistema, dalla 0188 dell\'08-11 assistenza, assistenza_scala e sistema, dalla 0192 del 09-11 magazzino', isDeepStrictEqual(TEMA_EVENTO, { b2b_risposta_negozio: 'negozi', cs_urgente: 'assistenza',
+  t('3  temi del contratto: negozi, assistenza (x2), spedizioni, sistema, riepilogo, dalla 0168 del 21-10 attivita, dalla 0183 del 03-11 premia e sistema, dalla 0185 del 06-11 sistema, dalla 0188 dell\'08-11 assistenza, assistenza_scala e sistema, dalla 0192 del 09-11 magazzino, dalla 0238 dell\'11-12 sistema', isDeepStrictEqual(TEMA_EVENTO, { b2b_risposta_negozio: 'negozi', cs_urgente: 'assistenza',
     cs_cliente_ha_riscritto: 'assistenza', spedizione_eccezione: 'spedizioni', sistema_cs_sync_fermo: 'sistema', riepilogo: 'riepilogo', attivita_team: 'attivita',
     premia_da_approvare: 'premia', premia_salute: 'sistema', sistema_senza_iscritti: 'sistema',
-    chat_sollecito: 'assistenza', chat_sollecito_scala: 'assistenza_scala', chat_salute: 'sistema', stock_fermo: 'magazzino' }));
+    chat_sollecito: 'assistenza', chat_sollecito_scala: 'assistenza_scala', chat_salute: 'sistema', stock_fermo: 'magazzino', sistema_giri_fermi: 'sistema' }));
   t('4  temaDi: la riga a DB vince se e\' una chiave valida, altrimenti il tema del codice; evento sconosciuto -> vuoto', temaDi('negozi_vip', 'b2b_risposta_negozio') === 'negozi_vip'
     && temaDi(null, 'cs_urgente') === 'assistenza' && temaDi('Assistenza!', 'cs_urgente') === 'assistenza' && temaDi(42, 'riepilogo') === 'riepilogo' && temaDi(null, 'boh') === '');
   t('5  linkNegozio: uuid -> #negozi/outreach/<id> minuscolo; altro (anche iniezioni) -> la pipeline', linkNegozio(U1.toUpperCase()) === APP_URL + '#negozi/outreach/' + U1
@@ -590,7 +592,7 @@ const reg = (k, stato, tentativi = 1, minFa = 0) => ({ id: 'id-' + k, chiave: k,
     && bd({ evento: 'cs_urgente', baseline_at: iso2(600), ultimo_giro_at: iso2(180) }) === '{"seme":true,"baseline":true,"ripartenza":true}'
     && bd({ evento: 'cs_urgente', baseline_at: iso2(600), ultimo_giro_at: iso2(5) }) === '{"seme":false,"baseline":false,"ripartenza":false}');
   t('57c RF-4: l\'evento di STATO (cs-sync fermo) semina baseline_at ma non salta il pregresso, ne\' alla prima accensione ne\' alla ripartenza',
-    isDeepStrictEqual(EVENTI_DI_STATO, ['sistema_cs_sync_fermo', 'premia_salute', 'sistema_senza_iscritti', 'chat_salute', 'stock_fermo']) && bd({ evento: 'sistema_cs_sync_fermo', baseline_at: null, ultimo_giro_at: null }) === '{"seme":true,"baseline":false,"ripartenza":false}'
+    isDeepStrictEqual(EVENTI_DI_STATO, ['sistema_cs_sync_fermo', 'premia_salute', 'sistema_senza_iscritti', 'chat_salute', 'stock_fermo', 'sistema_giri_fermi']) && bd({ evento: 'sistema_cs_sync_fermo', baseline_at: null, ultimo_giro_at: null }) === '{"seme":true,"baseline":false,"ripartenza":false}'
     && bd({ evento: 'sistema_cs_sync_fermo', baseline_at: iso2(600), ultimo_giro_at: iso2(180) }) === '{"seme":true,"baseline":false,"ripartenza":false}');
   const stallo = pianifica([c('a', ORA - H)], new Map(), { ora: ORA, baseline: true, etaMaxMs: MAX, motivoBaseline: 'stallo' });
   const altro = pianifica([c('a', ORA - H)], new Map(), { ora: ORA, baseline: true, etaMaxMs: MAX, motivoBaseline: 'boh' });
@@ -856,7 +858,7 @@ function sbFinto(risponde) {
         return Promise.resolve().then(() => risponde(q, firma(q))).then((r) => r ?? { data: null, count: null, error: { message: 'chiamata non prevista dal test: ' + firma(q) } }).then(ok, ko);
       },
     };
-    for (const f of ['eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'is', 'in', 'or', 'not', 'contains']) b[f] = (...a) => { q.filtri.push(f + ':' + a.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join('|')); return b; };
+    for (const f of ['eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'is', 'in', 'or', 'not', 'contains', 'like']) b[f] = (...a) => { q.filtri.push(f + ':' + a.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join('|')); return b; };
     return b;
   };
   return { sb: { from }, log };
@@ -1120,6 +1122,71 @@ try {
     && g2.inviati === 0 && p2.length === 0
     && g3.inviati === 1 && p3.length === 1 && p3[0].titolo === 'Pezzi fermi: ANNIE BAG MAXI NAPPA BORDOUX' && wg.reg.size === 6, { p1t: p1.map((x) => x.titolo), reg1, g3: g3.inviati, p3: p3.map((x) => x.titolo) });
 } catch (e) { t('SF! eccezione nella sezione', false, String(e?.stack ?? e)); }
+
+console.log('\n== giri esterni fermi (11-12, v13, sistema_giri_fermi) ==');
+try {
+  const { candGiriFermi, msgGiriFermi, GIRO_SPEDIZIONI_MIN, GIRO_SALES_MIN } = MI;
+  const ORA_G = T('2026-12-08T22:33:00Z');
+  const fa = (min) => ({ created_at: new Date(ORA_G - min * 60000).toISOString(), label: 'Maria Rossi' });
+  const M230 = read('supabase/migrations/0230_giri_fermi.sql');
+  t('GF1 soglie identiche alla riga giri_fermi di Salute (0230): 135 minuti per le spedizioni, 26 ore per sales-guard',
+    GIRO_SPEDIZIONI_MIN === 135 && GIRO_SALES_MIN === 26 * 60 && M230.includes("interval '135 minutes'") && M230.includes("interval '26 hours'"));
+  const vivi = candGiriFermi({ ship: fa(20), sales: fa(17 * 60), salesAcceso: true, ora: ORA_G });
+  const fermoS = candGiriFermi({ ship: fa(28 * 60), sales: fa(17 * 60), salesAcceso: true, ora: ORA_G });
+  const dopo = candGiriFermi({ ship: fa(28 * 60), sales: fa(17 * 60), salesAcceso: true, ora: ORA_G + 60 * 60000 });
+  t('GF2 giri vivi -> niente; spedizioni ferme da 28 ore -> una candidata con chiave sull\'istante dell\'ultima riga, la stessa un\'ora dopo (una push per episodio), istante = adesso (mai saltata come vecchia)',
+    vivi.length === 0 && fermoS.length === 1 && fermoS[0].rif.giro === 'spedizioni' && fermoS[0].chiave === 'giri:spedizioni:' + new Date(ORA_G - 28 * 60 * 60000).toISOString()
+    && fermoS[0].ts === ORA_G && dopo.length === 1 && dopo[0].chiave === fermoS[0].chiave && dopo[0].ts === ORA_G + 60 * 60000, { fermoS, dopo });
+  t('GF3 soglia esatta: 134 minuti no, 135 si\'; sales-guard fermo solo se acceso; nessuna riga mai vista -> una push al giorno di Roma',
+    candGiriFermi({ ship: fa(134), sales: null, salesAcceso: false, ora: ORA_G }).length === 0
+    && candGiriFermi({ ship: fa(135), sales: null, salesAcceso: false, ora: ORA_G }).length === 1
+    && candGiriFermi({ ship: fa(20), sales: fa(27 * 60), salesAcceso: false, ora: ORA_G }).length === 0
+    && candGiriFermi({ ship: fa(20), sales: fa(27 * 60), salesAcceso: true, ora: ORA_G })[0]?.rif.giro === 'sales'
+    && candGiriFermi({ ship: null, sales: null, salesAcceso: true, ora: ORA_G }).map((c) => c.chiave).join() === 'giri:spedizioni:mai:2026-12-08,giri:sales:mai:2026-12-08'
+    && candGiriFermi({ ship: fa(-5), sales: null, salesAcceso: false, ora: ORA_G }).length === 0);
+  const msgs = msgGiriFermi([...fermoS, ...candGiriFermi({ ship: fa(20), sales: fa(27 * 60), salesAcceso: true, ora: ORA_G }), ...candGiriFermi({ ship: null, sales: null, salesAcceso: false, ora: ORA_G })]);
+  t('GF4 testi: spedizioni urgente con la durata, sales-guard non urgente, "mai visto"; tema sistema, link a Salute, mai la label',
+    msgs.length === 3 && msgs[0].titolo === 'Stati delle spedizioni fermi' && msgs[0].testo === 'Il giro TWS di amimi-ship non aggiorna gli stati delle spedizioni da 28 ore. Dettaglio in Salute.'
+    && msgs[0].urgente === true && msgs[1].titolo === 'sales-guard fermo' && msgs[1].urgente === false && msgs[1].testo === 'Il controllo vendite del mattino non gira da 27 ore. Dettaglio in Salute.'
+    && msgs[2].testo === 'Nessun giro degli stati delle spedizioni visto in Salute.' && msgs.every((m) => m.tema === 'sistema' && m.url === LINK_SALUTE)
+    && testoValido(msgs) && !/Maria|Rossi/.test(JSON.stringify(msgs)), msgs);
+  t('GF5 evento di stato: un fermo gia\' in corso all\'accensione parte (nessuna baseline)', EVENTI_DI_STATO.includes('sistema_giri_fermi')
+    && baselineDi({ evento: 'sistema_giri_fermi', baseline_at: null, ultimo_giro_at: null }, ORA_G).baseline === false);
+  // letture per firma col client finto: due, solo created_at, ultima riga; rilettura dopo la pausa solo se le spedizioni sembrano ferme
+  const FIRMA_SHIP = 'health_log select created_at eq:k|shipping_status created_at:desc limit:1';
+  const FIRMA_SALES = 'health_log select created_at like:k|sales\\_% created_at:desc limit:1';
+  const mondoG = (ship, sales) => mondo({ risposte: (q) => (q.table === 'health_log' && q.filtri.includes('eq:k|shipping_status') ? { data: ship ? [ship] : [], error: null }
+    : q.table === 'health_log' && q.filtri.includes('like:k|sales\\_%') ? { data: sales ? [sales] : [], error: null } : undefined) });
+  globalThis.__sonni.length = 0;
+  const wv = mondoG(fa(20), fa(60));
+  const cv = await MI.EVENTI.sistema_giri_fermi.candidati(wv.sb, ctxDi(ORA_G, { sales_guard_enabled: 'true' }), evRiga('sistema_giri_fermi'));
+  const sonniVivi = globalThis.__sonni.length;
+  const wf2 = mondoG(fa(28 * 60), fa(60));
+  const cf2 = await MI.EVENTI.sistema_giri_fermi.candidati(wf2.sb, ctxDi(ORA_G, { sales_guard_enabled: 'true' }), evRiga('sistema_giri_fermi'));
+  t('GF6 letture per firma (health_log, solo created_at, ultima riga), nessuna scrittura; rilettura dopo la pausa solo con le spedizioni ferme',
+    cv.length === 0 && wv.log.map(firma).join(' / ') === FIRMA_SHIP + ' / ' + FIRMA_SALES && wv.scritte.length === 0 && sonniVivi === 0
+    && cf2.length === 1 && wf2.log.length === 4 && globalThis.__sonni.length === 1 && globalThis.__sonni[0] === MI.RILETTURA_CS_SYNC_MS, { v: wv.log.map(firma), f: wf2.log.map(firma), sonni: globalThis.__sonni });
+  const errG = async (quale) => {
+    const w = mondo({ risposte: (q) => (q.table === 'health_log' && (q.filtri.includes('eq:k|' + quale) || q.filtri.includes('like:k|' + quale)) ? { data: null, error: { message: 'giu' } } : q.table === 'health_log' ? { data: [fa(20)], error: null } : undefined) });
+    try { await MI.EVENTI.sistema_giri_fermi.candidati(w.sb, ctxDi(ORA_G, { sales_guard_enabled: 'true' }), evRiga('sistema_giri_fermi')); return null; } catch (e) { return e instanceof MI.LetturaFallita ? e.cosa : 'altro: ' + e.message; }
+  };
+  const causeG = [await errG('shipping_status'), await errG('sales\\_%')];
+  t('GF7 Regola 20: lettura fallita ferma l\'evento con la sua causa, mai "tutto vivo" a vuoto', isDeepStrictEqual(causeG, ['health_log shipping_status', 'health_log sales']), causeG);
+  inviate.length = 0;
+  let ship = fa(28 * 60);
+  const wg = mondo({ eventi: [evRiga('sistema_giri_fermi', { tema: 'sistema' })], risposte: (q) => (q.table === 'health_log' && q.filtri.includes('eq:k|shipping_status') ? { data: [ship], error: null }
+    : q.table === 'health_log' && q.filtri.includes('like:k|sales\\_%') ? { data: [fa(60)], error: null } : undefined) });
+  const g1 = await (await MI.eseguiRun(wg.sb, ctxDi(ORA_G, { push_eventi_enabled: 'true', push_enabled: 'true', sales_guard_enabled: 'true' }))).json();
+  const p1 = inviate.splice(0);
+  const g2 = await (await MI.eseguiRun(wg.sb, ctxDi(ORA_G + 5 * 60000, { push_eventi_enabled: 'true', push_enabled: 'true', sales_guard_enabled: 'true' }))).json();
+  const p2 = inviate.splice(0);
+  ship = { created_at: new Date(ORA_G - 140 * 60000 + 10 * 60000).toISOString() };
+  const g3 = await (await MI.eseguiRun(wg.sb, ctxDi(ORA_G + 10 * 60000, { push_eventi_enabled: 'true', push_enabled: 'true', sales_guard_enabled: 'true' }))).json();
+  const p3 = inviate.splice(0);
+  t('GF8 giro: alla prima accensione UNA push urgente sul tema sistema; il giro dopo nessuna (stesso episodio); un fermo nuovo -> un\'altra',
+    g1.inviati === 1 && p1.length === 1 && p1[0].tema === 'sistema' && p1[0].urgente === true && p1[0].url === LINK_SALUTE
+    && g2.inviati === 0 && p2.length === 0 && g3.inviati === 1 && p3.length === 1 && wg.reg.size === 2, { g1, p1: p1.map((x) => x.titolo), g2: g2.inviati, g3: g3.inviati });
+} catch (e) { t('GF! eccezione nella sezione', false, String(e?.stack ?? e)); }
 
 console.log('\n== chat del sito (08-11, v7: chat_sollecito, chat_sollecito_scala, chat_salute) ==');
 try {
@@ -1913,8 +1980,8 @@ console.log('\n== anteprima col client finto ==');
   const w = mondo({ eventi: [], risposte: (q) => (q.op === 'select' && q.head ? { count: 0, error: null } : q.op === 'select' && q.table !== 'push_eventi' && q.table !== 'push_eventi_inviati' ? { data: [], error: null } : undefined) });
   const res = await MI.anteprima(w.sb, ctxDi(ORA_A), true);
   const corpo = await res.json();
-  t('V1 anteprima: nessuna scrittura (registro, push_eventi, health_log) e nessun invio, tutti e quattordici gli eventi (stock_fermo dal 09-11)', w.scritte.length === 0 && inviate.length === 0
-    && corpo.eventi.length === 14 && corpo.eventi.every((e) => !e.errore), corpo.eventi.map((e) => e.errore ?? e.evento));
+  t('V1 anteprima: nessuna scrittura (registro, push_eventi, health_log) e nessun invio, tutti e quindici gli eventi (stock_fermo dal 09-11, sistema_giri_fermi dall\'11-12)', w.scritte.length === 0 && inviate.length === 0
+    && corpo.eventi.length === 15 && corpo.eventi.every((e) => !e.errore), corpo.eventi.map((e) => e.errore ?? e.evento));
 }
 
 console.log('\n== guardie sul sorgente ==');
@@ -1953,7 +2020,7 @@ const noopAFlagSpento = (s) => {
   const n = f.indexOf(NOOP), r = f.indexOf(RUN_DOPO_NOOP);
   return n > f.indexOf("if (action === 'anteprima') return await anteprima(") && r > n && (codice(s).match(/eseguiRun\(sb, ctx/g) ?? []).length === 1
     && !/\.from\('push_eventi'\)/.test(f) && corpoRun(s).includes(SOLO_ATTIVI)
-    && f.includes("const { data: frows, error: fErr } = await retryOnce(() => sb.from('app_flags').select('key, value').in('key', ['push_eventi_enabled', 'push_enabled', 'lead_outreach_ai_enabled', 'loyalty_pool_min', 'chat_sollecito_ore', 'chat_orari', 'chat_controllo_home']).limit(10));")
+    && f.includes("const { data: frows, error: fErr } = await retryOnce(() => sb.from('app_flags').select('key, value').in('key', ['push_eventi_enabled', 'push_enabled', 'lead_outreach_ai_enabled', 'loyalty_pool_min', 'chat_sollecito_ore', 'chat_orari', 'chat_controllo_home', 'sales_guard_enabled']).limit(10));")
     && f.includes("if (fErr) return json({ ok: false, error: 'flag non leggibili, riprova' }, 503);");
 };
 const soloAttivi = (s) => {
@@ -1984,6 +2051,8 @@ const AMMESSE = {
   // chiavi, persone o etichette dei dispositivi)
   push_temi: ['key', 'etichetta', 'attivo'], push_subscriptions: ['id'],
   'health_log:cs_sync': ['severity', 'created_at'], 'health_log:push_eventi': ['severity', 'label'],
+  // 11-12 (v13, sistema_giri_fermi): dei due giri esterni solo l'istante dell'ultima riga, mai la label
+  'health_log:shipping_status': ['created_at'], 'health_log:sales\\\\_%': ['created_at'],
   // 15-11 (v11, pezzo 8): della riga del controllo della home giorno, gravita' e conteggio, mai la label (il dettaglio sta in Salute)
   'health_log:chat_controllo': ['day', 'severity', 'n'],
   cs_events: ['id', 'conversation_id', 'azione', 'at', 'dettaglio->>urgente', 'dettaglio->>a'],
@@ -2013,7 +2082,7 @@ const selectFuoriElenco = (s) => {
   let viste = 0;
   for (const l of righeSb(s)) {
     const tab = (l.match(/sb\.from\('([^']+)'\)/) ?? [])[1];
-    const k = tab === 'health_log' ? `health_log:${(l.match(/\.eq\('k', '([^']+)'\)/) ?? [])[1]}` : tab === 'loyalty_ugc' && !l.includes("head: true") ? 'loyalty_ugc:premia' : tab;
+    const k = tab === 'health_log' ? `health_log:${(l.match(/\.(?:eq|like)\('k', '([^']+)'\)/) ?? [])[1]}` : tab === 'loyalty_ugc' && !l.includes("head: true") ? 'loyalty_ugc:premia' : tab;
     for (const m of l.matchAll(/\.select\('([^']*)'/g)) {
       viste++;
       for (const col of m[1].split(',').map((x) => x.trim()).map((x) => (x.includes(':') ? x.slice(x.indexOf(':') + 1) : x))) if (!(AMMESSE[k] ?? []).includes(col)) out.push(`${k}: ${col}`);
@@ -2098,7 +2167,7 @@ const saluteScritta = (s) => {
 // RF-1 (18-10): la riga cs_sync si rilegge dopo 3 s solo se la prima dice "ferma", e decide la seconda
 const pezzo = (s, da, a) => { const i = s.indexOf(da); if (i < 0) return ''; const j = s.indexOf(a, i + da.length); return j < 0 ? '' : s.slice(i, j); };
 const rilettura = (s) => {
-  const f = codice(pezzo(s, '  sistema_cs_sync_fermo: {', '  cs_urgente: {'));
+  const f = codice(pezzo(s, '  sistema_cs_sync_fermo: {', '  sistema_giri_fermi: {'));
   const l1 = f.indexOf('let riga = await leggi();'), g = f.indexOf("if (candCsSync(riga, ctx.ora, minuti).some((c) => c.rif.tipo === 'fermo')) {");
   const z = f.indexOf('await sleep(RILETTURA_CS_SYNC_MS);'), l2 = f.indexOf('riga = await leggi();', z);
   return (f.match(/sb\.from\('health_log'\)/g) ?? []).length === 1 && l1 > 0 && g > l1 && z > g && l2 > z && f.indexOf('return candCsSync(riga, ctx.ora, minuti);') > l2
@@ -2134,7 +2203,7 @@ t('89c RF-1: cs_sync riletta dopo 3 s solo se la prima lettura dice ferma, e dec
   t('90 blocchi PURE senza Deno, import, client, rete, log o invio', impuri.length === 0, impuri);
   const ordine = (SRC.match(/const ORDINE = (\[[^\]]+\])/) ?? [])[1] ?? '';
   const eventi = [...(SRC.slice(SRC.indexOf('const EVENTI: Record<string, DefEvento> = {'), SRC.indexOf('const ORDINE = ')).matchAll(/^ {2}(\w+): \{$/gm))].map((m) => m[1]);
-  t('91 i quattordici eventi del contratto (stock_fermo dopo l\'attivita\' del team dal 09-11, attivita_team dal 21-10, premia_salute col sistema e premia_da_approvare dal 03-11, sistema_senza_iscritti prima del riepilogo dal 06-11, i due solleciti dopo cs_urgente e chat_salute dopo di loro dall\'08-11, Gate 2 C6), in ORDINE (sistema e urgente prima, riepilogo ultimo) e in EVENTI', ordine === "['sistema_cs_sync_fermo', 'premia_salute', 'cs_urgente', 'chat_sollecito', 'chat_sollecito_scala', 'chat_salute', 'spedizione_eccezione', 'b2b_risposta_negozio', 'cs_cliente_ha_riscritto', 'premia_da_approvare', 'attivita_team', 'stock_fermo', 'sistema_senza_iscritti', 'riepilogo']"
+  t('91 i quattordici eventi del contratto (stock_fermo dopo l\'attivita\' del team dal 09-11, attivita_team dal 21-10, premia_salute col sistema e premia_da_approvare dal 03-11, sistema_senza_iscritti prima del riepilogo dal 06-11, i due solleciti dopo cs_urgente e chat_salute dopo di loro dall\'08-11, Gate 2 C6), in ORDINE (sistema e urgente prima, riepilogo ultimo) e in EVENTI', ordine === "['sistema_cs_sync_fermo', 'sistema_giri_fermi', 'premia_salute', 'cs_urgente', 'chat_sollecito', 'chat_sollecito_scala', 'chat_salute', 'spedizione_eccezione', 'b2b_risposta_negozio', 'cs_cliente_ha_riscritto', 'premia_da_approvare', 'attivita_team', 'stock_fermo', 'sistema_senza_iscritti', 'riepilogo']"
     && eventi.slice().sort().join() === Object.keys(TEMA_EVENTO).sort().join(), { ordine, eventi });
   const run92 = corpoRun(SRC);
   t('92 tetto e tempo: budget di TETTO_INVII per giro, nessun invio nuovo dopo 15 s e nessun evento cominciato dopo 30 s (RF-5, timeout del cron 60 s); finestra 24 ore, limite 50',
@@ -2160,6 +2229,7 @@ const MIGR_0183 = read('supabase/migrations/0183_push_premia.sql');
 const MIGR_0185 = read('supabase/migrations/0185_push_iscritti.sql');
 const MIGR_0188 = read('supabase/migrations/0188_chat_push.sql');
 const MIGR_0192 = read('supabase/migrations/0192_push_stock_fermo.sql');
+const MIGR_0238 = read('supabase/migrations/0238_push_giri_fermi.sql');
 const MIGR_0197 = read('supabase/migrations/0197_giovanni_b2b.sql');
 const ROLLBACK_0185 = read('supabase/snippets/0185_rollback_push_eventi_salute.sql');
 const MIGR_0138 = read('supabase/migrations/0138_loyalty_orders_cron.sql');
@@ -2215,15 +2285,15 @@ const temiCoerenti = (m) => {
   const fuori = eventiFuoriCheck(MIGR);
   t('96 ogni evento della edge passa il CHECK push_eventi_evento_ck della 0166 (b2b_risposta_negozio ha una cifra)', fuori.length === 0, fuori);
   // 21-10: il settimo (attivita_team) nasce nella 0168; le due migrazioni insieme sono il contratto con la edge
-  const em = { ...eventiMigr(MIGR), ...eventiMigr(MIGR_0168), ...eventiMigr(MIGR_0183), ...eventiMigr(MIGR_0185), ...eventiMigr(MIGR_0188), ...eventiMigr(MIGR_0192) };
+  const em = { ...eventiMigr(MIGR), ...eventiMigr(MIGR_0168), ...eventiMigr(MIGR_0183), ...eventiMigr(MIGR_0185), ...eventiMigr(MIGR_0188), ...eventiMigr(MIGR_0192), ...eventiMigr(MIGR_0238) };
   const rls = Object.fromEntries([...tra(RLS, 'join (values', ') x(ev, tema)').matchAll(/\('([^']+)', '([^']+)'\)/g)].map((x) => [x[1], x[2]]));
   t('97 i sei eventi della 0166, attivita_team della 0168, i due di Premia della 0183, sistema_senza_iscritti della 0185, i tre della chat della 0188 e stock_fermo della 0192 (e la prova D di push_eventi_rls.sql) sono quelli della edge, ognuno sul suo tema',
     Object.keys(eventiMigr(MIGR)).length === 6 && isDeepStrictEqual(eventiMigr(MIGR_0168), { attivita_team: 'attivita' })
     && isDeepStrictEqual(eventiMigr(MIGR_0183), { premia_da_approvare: 'premia', premia_salute: 'sistema' }) && isDeepStrictEqual(eventiMigr(MIGR_0185), { sistema_senza_iscritti: 'sistema' })
     && isDeepStrictEqual(em, TEMA_EVENTO) && isDeepStrictEqual(rls, TEMA_EVENTO)
     && isDeepStrictEqual(eventiMigr(MIGR_0188), { chat_sollecito: 'assistenza', chat_sollecito_scala: 'assistenza_scala', chat_salute: 'sistema' })
-    && isDeepStrictEqual(eventiMigr(MIGR_0192), { stock_fermo: 'magazzino' })
-    && RLS.includes("if n <> 14 then raise exception 'KO D:"), { em, rls });
+    && isDeepStrictEqual(eventiMigr(MIGR_0192), { stock_fermo: 'magazzino' }) && isDeepStrictEqual(eventiMigr(MIGR_0238), { sistema_giri_fermi: 'sistema' })
+    && RLS.includes("if n <> 15 then raise exception 'KO D:"), { em, rls });
   t('98b 0197 (18-11): i due check con le quattro chiavi = CHI_PERSONE; Giovanni aggiunto ai soli temi negozi e riepilogo, una volta sola',
     isDeepStrictEqual(listaSql((MIGR_0197.match(/add constraint push_subscriptions_chi_ck check \(chi in \(([^)]*)\)\)/) ?? [])[1]), CHI_PERSONE)
     && isDeepStrictEqual(listaSql((MIGR_0197.match(/add constraint push_temi_predefinito_per_ck check \(predefinito_per <@ array\[([^\]]*)\]::text\[\]\)/) ?? [])[1]), CHI_PERSONE)

@@ -76,7 +76,7 @@ console.log('\n== Fase 2: mat-api (scritture) ==');
 t('31 mat-api: getUser sul token utente, la anon key non basta, email del team (EMAIL_TEAM, migr 0161)', /auth\.getUser\(token\)/.test(mapi) && /if \(!EMAIL_TEAM\.test\(email\)\) return json\(\{ error: 'dominio non ammesso' \}, 403\)/.test(mapi));
 t('32 mat-api: chi obbligatorio dal selettore (B/G/A)', /IDENT\[String\(body\.chi/.test(mapi) && /chi mancante/.test(mapi));
 t('33 mat-api: flag mat_write_enabled letto con errore controllato, OFF = state off', /'mat_write_enabled'/.test(mapi) && /throw new ReadError\('flag non leggibile/.test(mapi) && /return json\(\{ state: 'off' \}\)/.test(mapi));
-t('34 mat-api: scrive solo tabelle mat_* e ai_compila_log (mai core, write-api, change_log)', ![...mapi.matchAll(/\.from\('([a-z_]+)'\)/g)].map((m) => m[1]).some((tb) => !tb.startsWith('mat_') && tb !== 'ai_compila_log' && tb !== 'app_flags') && !/change_log|write-api|purchases|supplier_orders/.test(mapi));
+t('34 mat-api: scrive solo tabelle mat_* (mai core, write-api, change_log; ai_compila_log tolta dalla 0237)', ![...mapi.matchAll(/\.from\('([a-z_]+)'\)/g)].map((m) => m[1]).some((tb) => !tb.startsWith('mat_') && tb !== 'app_flags') && !/ai_compila_log|ai_esito/.test(noTs(mapi)) && !/change_log|write-api|purchases|supplier_orders/.test(mapi));
 t('35 mat-api: nessun DELETE (non attivo al posto di cancellare)', !/\.delete\(/.test(mapi) && /item_set_attivo/.test(mapi));
 t('36 mat-api: ogni azione di scrittura passa da audit mat_events', (mapi.match(/await audit\(/g) ?? []).length >= 6 && /from\('mat_events'\)\.insert/.test(mapi));
 t('37 mat-api: 23505 trattato come gia\' presente (chiave naturale = UNIQUE a DB)', (mapi.match(/23505/g) ?? []).length >= 4);
