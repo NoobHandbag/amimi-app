@@ -586,6 +586,7 @@ Decisione del proprietario del 07-12: tutta la PWA sta dietro il login del team,
 - **0228**: anon perde SELECT su tutto `public`, l'uso delle sequenze, l'EXECUTE delle funzioni SECURITY DEFINER (tranne `watchdog_status` e `uptime_stato`) e i privilegi di default su tabelle, sequenze e funzioni nuove. Le definer che la PWA chiama restano ad authenticated, tutte a service_role.
 - Lettori automatici: backup e invarianti CI leggono con la chiave di servizio (`scripts/chiave-servizio.mjs`), il monitor uptime chiama `uptime_stato()`.
 - **In produzione dal 2026-12-07**: 0226 `20261207195808`, 0227 `20261207200949`, 0228 `20261207201150`. Dopo la 0228 la chiave pubblica riceve 401 su ogni tabella e vista; backup (27 tabelle) e uptime verdi.
+- **0243 (2026-12-18)**: RLS accesa sulle 28 tabelle di `public` che ancora non l'avevano (advisor `rls_disabled_in_public`, mail settimanale di Supabase). Non cambia chi legge: le 25 tabelle core hanno due policy SELECT, `<tabella>_team_sel` per authenticated su `email_del_team` e `<tabella>_ask_ro` per `ask_ro` (i grant per colonna della 0226 restano il limite su nomi ed email); `app_config` e i due `_bak_*_2026_09_13` RLS senza policy. postgres (viste definer, cron) e service_role (edge, backup) la bypassano. Una tabella nuova di `public` nasce con RLS accesa e le sue policy. Prova viva dopo l'apply: `tests/rls_tabelle_core.sql`.
 
 
 ## 23. Igiene del DB: ask_select in sola lettura, timeout dei cron, pulizia dei giri (migr 0231-0232, 2026-12-08)
